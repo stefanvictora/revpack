@@ -16,6 +16,13 @@ describe('terminal text', () => {
     expect(wrapText('123456789👩‍💻界B', 10)).toEqual(['123456789', '👩‍💻界B']);
   });
 
+  it('keeps Thai syllables intact when padding, truncating, and wrapping', () => {
+    expect(fitColumn('กำ', 3)).toBe('กำ ');
+    expect(truncateColumn('กำx', 2)).toBe('…');
+    expect(wrapText('กำ', 1)).toEqual(['กำ']);
+    expect(wrapText('aกำb', 1)).toEqual(['a', 'กำ', 'b']);
+  });
+
   it('hard-wraps without consuming whitespace or splitting graphemes', () => {
     const source = '    alpha  beta';
     const wrapped = wrapTextPreservingWhitespace(source, 6);

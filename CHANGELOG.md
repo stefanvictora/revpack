@@ -25,11 +25,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Updated runtime dependencies to address published security advisories in Handlebars, Undici, Zod, and fast-uri.
+- Updated runtime dependencies to address published security advisories in Handlebars, Undici, and Zod. Removed the unused configuration dependency that pulled fast-uri into production installs.
 - Prepared review bundles now identify Bitbucket Cloud pull requests correctly in the agent context.
 - Bitbucket Cloud thread resolution now sends an empty POST without a JSON content-type header. If resolution fails after a reply is posted, the publish report identifies the posted reply and the failed resolution separately. Revpack only suggests checking inline anchors for rejected inline comments.
 - Bitbucket Cloud setup documentation now shows an Atlassian API token example and explains that the token must be created with Bitbucket scopes; unscoped API tokens and app passwords fail with `401`.
 - Local review state files are now replaced atomically, preventing concurrent prepare calls from observing partial JSON.
+- Guided Publish now measures Thai syllables and other multi-code-point characters more accurately when aligning columns and wrapping preview text. Characters wider than a line wrap intact.
 - Guided Publish Markdown previews now render GitLab suggestion fences, including range offsets, as fenced code.
 - Guided Publish Markdown previews now style inline code containing underscores correctly inside bold or italic emphasis.
 

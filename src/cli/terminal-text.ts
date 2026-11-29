@@ -47,6 +47,11 @@ function truncateByDisplayWidth(value: string, width: number): string {
   return new RegExp(ANSI_PATTERN.source).test(value) ? `${truncated}${ANSI_RESET}` : truncated;
 }
 
+function takeWrappedLine(value: string, width: number): string {
+  // A grapheme wider than the whole line still needs a line of its own.
+  return sliceByDisplayWidth(value, width) || GRAPHEME_SEGMENTER.segment(value).containing(0)?.segment || '';
+}
+
 function splitAtDisplayWidth(value: string, width: number): { line: string; remaining: string } {
   const candidate = sliceByDisplayWidth(value, width + 1);
   const breakAt = candidate.lastIndexOf(' ');
@@ -56,7 +61,7 @@ function splitAtDisplayWidth(value: string, width: number): { line: string; rema
       remaining: value.slice(breakAt + 1).trimStart(),
     };
   }
-  const line = sliceByDisplayWidth(value, width);
+  const line = takeWrappedLine(value, width);
   return {
     line,
     remaining: value.slice(line.length),
@@ -70,6 +75,7 @@ export function wrapText(text: string, width: number): string[] {
     let remaining = sourceLine;
     while (stringWidth(remaining) > safeWidth) {
       const split = splitAtDisplayWidth(remaining, safeWidth);
+      if (split.line === remaining) break;
       result.push(split.line);
       remaining = split.remaining;
     }
@@ -90,13 +96,7 @@ export function wrapTextPreservingWhitespace(
     let remaining = sourceLine;
     let availableWidth = safeFirstLineWidth;
     while (stringWidth(remaining) > availableWidth) {
-      let line = sliceByDisplayWidth(remaining, availableWidth);
-      if (line === '') {
-        for (const { segment } of GRAPHEME_SEGMENTER.segment(remaining)) {
-          line = segment;
-          break;
-        }
-      }
+      const line = takeWrappedLine(remaining, availableWidth);
       result.push(line);
       remaining = remaining.slice(line.length);
       availableWidth = safeContinuationLineWidth;
