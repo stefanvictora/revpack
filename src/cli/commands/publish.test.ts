@@ -863,6 +863,58 @@ describe('publish command internals', () => {
     await expect(fs.readFile(repliesPath, 'utf-8')).resolves.toBe(original);
   });
 
+  async function editReplyInSelector(publish: boolean) {
+    await writeBundleState('gitlab');
+    const outputs = path.join(tmpDir, '.revpack', 'outputs');
+    await fs.mkdir(outputs, { recursive: true });
+    const repliesPath = path.join(outputs, 'replies.json');
+    const original = { threadId: 'T-001', body: 'Draft', resolve: false, extra: 42, generation: { model: 'M' } };
+    await fs.writeFile(repliesPath, JSON.stringify([original]));
+    const terminal = makeTerminal();
+    const keys = [
+      'edit',
+      'enter',
+      { kind: 'text', text: 'Revision' },
+      'save',
+      ...(publish ? ['enter', 'enter'] : ['escape']),
+    ];
+    terminal.readKey.mockImplementation(() => {
+      if (!keys.length) throw new Error('No more input');
+      return keys.shift();
+    });
+    const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      publishReply: vi.fn(),
+      publishCheckpoint: vi.fn(),
+      workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
+    };
+    await __testing.guidedPublish(
+      { refresh: false },
+      {
+        terminal,
+        createOrchestrator: vi.fn().mockResolvedValue(orchestrator),
+      },
+    );
+    return { orchestrator, repliesPath, original };
+  }
+
+  it('publishes the saved reply from the editor with its original attribution', async () => {
+    const { orchestrator } = await editReplyInSelector(true);
+    expect(orchestrator.publishReply).toHaveBeenCalledWith(
+      undefined,
+      'T-001',
+      'Draft\nRevision',
+      expect.objectContaining({ kind: 'generation', model: 'M' }),
+      'group/project',
+    );
+  });
+
+  it('keeps a saved reply on disk after cancelling the selector', async () => {
+    const { orchestrator, repliesPath, original } = await editReplyInSelector(false);
+    expect(orchestrator.publishReply).not.toHaveBeenCalled();
+    expect(JSON.parse(await fs.readFile(repliesPath, 'utf8'))).toEqual([{ ...original, body: 'Draft\nRevision' }]);
+  });
+
   it('hands an accepted guided selection to the shared executor without refreshing when disabled', async () => {
     await writeBundleState('gitlab');
     await fs.mkdir(path.join(tmpDir, '.revpack', 'outputs'), { recursive: true });

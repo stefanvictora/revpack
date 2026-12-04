@@ -55,6 +55,7 @@ class FakeTerminal implements PublishTerminal {
 
 function guidedModel(overrides: Partial<GuidedPublishModel> = {}): GuidedPublishModel {
   return {
+    saveBody: vi.fn().mockResolvedValue(undefined),
     provider: 'gitlab',
     findings: [
       {
@@ -155,6 +156,107 @@ function createFixture({
 }
 
 describe('guided publish TUI', () => {
+  it('edits the focused deferred finding as Markdown and keeps the selection', async () => {
+    const model = guidedModel();
+    const terminal = new FakeTerminal([
+      'space',
+      'edit',
+      'backspace',
+      'enter',
+      { kind: 'text', text: '*Changed*' },
+      'save',
+      'enter',
+      'enter',
+    ]);
+    const selection = await runGuidedPublish(model, terminal);
+    expect(model.saveBody).toHaveBeenCalledWith('finding', 4, 'The complete finding body\n*Changed*');
+    expect(selection?.findingIndexes).toEqual([9]);
+    const editor = terminal.frames.find((frame) => frame.includes('Edit Markdown'));
+    expect(editor).toContain('replacement();');
+    expect(editor).toContain('Ctrl+S save');
+    expect(terminal.frames.at(-2)).toContain('Changed');
+  });
+
+  it('keeps resolution visible and confirms discard only for changed text', async () => {
+    const model = guidedModel({ findings: [] });
+    const terminal = new FakeTerminal([
+      'edit',
+      'escape',
+      'edit',
+      'toggle-group',
+      'escape',
+      'escape',
+      'edit',
+      'escape',
+      { kind: 'text', text: 'd' },
+      'escape',
+    ]);
+    await expect(runGuidedPublish(model, terminal)).resolves.toBeNull();
+    expect(terminal.frames.filter((frame) => frame.includes('Discard unsaved changes?'))).toHaveLength(2);
+    expect(
+      terminal.frames
+        .filter((frame) => frame.includes('Edit Markdown'))
+        .every((frame) => frame.includes('resolves thread')),
+    ).toBe(true);
+    expect(model.saveBody).not.toHaveBeenCalled();
+  });
+
+  it('moves and deletes whole graphemes within multiline Markdown while preserving raw whitespace', async () => {
+    const model = guidedModel({ findings: [] });
+    model.replies[0].value.body = 'First\r\n\t👩‍💻中last';
+    const terminal = new FakeTerminal([
+      'edit',
+      'home',
+      'right',
+      'delete',
+      'right',
+      'backspace',
+      'up',
+      'end',
+      { kind: 'text', text: '!' },
+      'down',
+      'end',
+      { kind: 'text', text: '.' },
+      'save',
+      'escape',
+    ]);
+    await runGuidedPublish(model, terminal);
+    expect(model.saveBody).toHaveBeenCalledWith('reply', 3, 'First!\r\n\tlast.');
+  });
+
+  it('closes without prompting when an edit restores the original body', async () => {
+    const model = guidedModel();
+    const terminal = new FakeTerminal(['edit', 'space', 'backspace', 'escape', 'escape']);
+    await expect(runGuidedPublish(model, terminal)).resolves.toBeNull();
+    expect(terminal.frames.join('\n')).not.toContain('Discard unsaved changes?');
+    expect(model.saveBody).not.toHaveBeenCalled();
+  });
+
+  it('retains the editor buffer after whitespace validation and a failed save', async () => {
+    const model = guidedModel({ findings: [] });
+    model.replies[0].value.body = 'x';
+    const save = vi.fn().mockRejectedValueOnce(new Error('disk full')).mockResolvedValue(undefined);
+    model.saveBody = save;
+    const terminal = new FakeTerminal([
+      'edit',
+      'backspace',
+      'space',
+      'save',
+      'toggle-group',
+      'edit',
+      'save',
+      'save',
+      'escape',
+    ]);
+    await runGuidedPublish(model, terminal);
+    expect(terminal.frames.some((frame) => frame.includes('Enter some text before saving.'))).toBe(true);
+    expect(terminal.frames.some((frame) => frame.includes('disk full'))).toBe(true);
+    expect(save.mock.calls).toEqual([
+      ['reply', 3, ' ae'],
+      ['reply', 3, ' ae'],
+    ]);
+  });
+
   it('starts with every pending item and a due checkpoint selected', async () => {
     const terminal = new FakeTerminal(['enter', 'enter']);
 
@@ -1380,39 +1482,41 @@ describe('guided publish TUI', () => {
     ['page down', undefined, { name: 'pagedown' }, 'page-down'],
     ['return', undefined, { name: 'return' }, 'enter'],
     ['enter alias', undefined, { name: 'enter' }, 'enter'],
-    ['escape', undefined, { name: 'escape' }, 'escape'],
+    ['escape', undefined, { name: 'escape', meta: true }, 'escape'],
     ['named space', undefined, { name: 'space' }, 'space'],
     ['literal space', ' ', undefined, 'space'],
     ['group shortcut', 'a', undefined, 'toggle-group'],
-    ['plain c', 'c', { name: 'c' }, 'other'],
+    ['plain c', 'c', { name: 'c' }, { kind: 'text', text: 'c' }],
+    ['save shortcut', '\u0013', { name: 's', ctrl: true }, 'save'],
+    ['edit shortcut', 'e', { name: 'e' }, 'edit'],
     ['another control key', 'x', { name: 'x', ctrl: true }, 'other'],
   ] as const)('decodes the Node %s keypress', async (_label, value, details, expected) => {
-    const input = Object.assign(new EventEmitter(), { isTTY: true });
-    const output = Object.assign(new EventEmitter(), { isTTY: true });
-    const terminal = createNodePublishTerminal({
-      input: input as unknown as NodeJS.ReadStream,
-      output: output as unknown as NodeJS.WriteStream,
-    });
-
+    const { terminal, input, output } = createFixture();
+    await terminal.start();
     const key = terminal.readKey();
     input.emit('keypress', value, details);
-
-    await expect(key).resolves.toBe(expected);
+    await expect(key).resolves.toEqual(expected);
+    await terminal.stop();
     expect(output.listenerCount('resize')).toBe(0);
   });
 
-  it('reports terminal resizes and removes the pending keypress listener', async () => {
-    const input = Object.assign(new EventEmitter(), { isTTY: true });
-    const output = Object.assign(new EventEmitter(), { isTTY: true });
-    const terminal = createNodePublishTerminal({
-      input: input as unknown as NodeJS.ReadStream,
-      output: output as unknown as NodeJS.WriteStream,
-    });
+  it('buffers rapid keys and treats a multiline paste as a single text edit', async () => {
+    const { input, terminal } = createFixture();
+    await terminal.start();
+    input.emit('data', 'e\x1b[200~a\r\n**ü**\x1b[201~\x13');
+    await expect(terminal.readKey()).resolves.toBe('edit');
+    await expect(terminal.readKey()).resolves.toEqual({ kind: 'text', text: 'a\n**ü**' });
+    await expect(terminal.readKey()).resolves.toBe('save');
+    await terminal.stop();
+  });
 
+  it('reports terminal resizes and removes the listeners on stop', async () => {
+    const { terminal, input, output } = createFixture();
+    await terminal.start();
     const event = terminal.readKey();
     output.emit('resize');
-
     await expect(event).resolves.toBe('resize');
+    await terminal.stop();
     expect(input.listenerCount('keypress')).toBe(0);
     expect(output.listenerCount('resize')).toBe(0);
   });

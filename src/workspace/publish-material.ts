@@ -92,6 +92,28 @@ export async function clearPublishedDocument(filePath: string): Promise<void> {
   await fs.rm(filePath, { force: true });
 }
 
+export async function saveDraftBody(
+  material: PublishMaterial,
+  kind: 'finding' | 'reply',
+  index: number,
+  body: string,
+): Promise<void> {
+  if (!body.trim()) throw new Error('Enter some text before saving.');
+  const drafts = kind === 'finding' ? material.findings : material.replies;
+  const filePath = kind === 'finding' ? material.findingsPath : material.repliesPath;
+  const draft = drafts.find((entry) => entry.index === index);
+  if (!draft?.raw || typeof draft.raw !== 'object') throw new Error('Draft unavailable.');
+  const entries = drafts.map((entry) => entry.raw);
+  await assertDraftsUnchanged(filePath, entries);
+  const updated = { ...draft.raw, body };
+  await writeJsonArrayAtomically(
+    filePath,
+    drafts.map((entry) => (entry === draft ? updated : entry.raw)),
+  );
+  draft.raw = updated;
+  draft.value.body = body;
+}
+
 function resolveWorkspacePath(workingDir: string, filePath: string): string {
   return path.isAbsolute(filePath) ? filePath : path.resolve(workingDir, filePath);
 }
@@ -194,43 +216,39 @@ async function readOptionalJsonArray(filePath: string, label: string): Promise<u
   return parsed.map((entry: unknown) => entry);
 }
 
+function changedMaterial(filePath: string): Error {
+  return new Error(
+    `${filePath} changed after publish material was loaded. Reopen Guided Publish and review the updated drafts before publishing.`,
+  );
+}
+
+async function assertDraftsUnchanged(filePath: string, entries: unknown[]): Promise<void> {
+  if (!isDeepStrictEqual(await readOptionalJsonArray(filePath, 'draft objects'), entries)) {
+    throw changedMaterial(filePath);
+  }
+}
+
 export async function assertPublishMaterialUnchanged(
   material: PublishMaterial,
   selection: PublishSelection,
 ): Promise<void> {
-  const changed = (filePath: string): Error =>
-    new Error(
-      `${filePath} changed after publish material was loaded. ` +
-        'Reopen Guided Publish and review the updated drafts before publishing.',
-    );
-
   if (selection.replyIndexes.length > 0) {
-    const currentReplies = await readOptionalJsonArray(material.repliesPath, 'reply objects');
-    if (
-      !isDeepStrictEqual(
-        currentReplies,
-        material.replies.map((draft) => draft.raw),
-      )
-    ) {
-      throw changed(material.repliesPath);
-    }
+    await assertDraftsUnchanged(
+      material.repliesPath,
+      material.replies.map((draft) => draft.raw),
+    );
   }
   if (selection.findingIndexes.length > 0) {
-    const currentFindings = await readOptionalJsonArray(material.findingsPath, 'finding objects');
-    if (
-      !isDeepStrictEqual(
-        currentFindings,
-        material.findings.map((draft) => draft.raw),
-      )
-    ) {
-      throw changed(material.findingsPath);
-    }
+    await assertDraftsUnchanged(
+      material.findingsPath,
+      material.findings.map((draft) => draft.raw),
+    );
   }
   if (selection.summary && (await readOptionalFile(material.summary.path)) !== material.summary.content) {
-    throw changed(material.summary.path);
+    throw changedMaterial(material.summary.path);
   }
   if (selection.note && (await readOptionalFile(material.note.path)) !== material.note.content) {
-    throw changed(material.note.path);
+    throw changedMaterial(material.note.path);
   }
 }
 
@@ -350,12 +368,12 @@ function getSummaryState(bundleState: BundleState, content: string): OutputState
 
 export async function loadPublishMaterial(workingDir: string): Promise<PublishMaterial> {
   const bundleState = await loadBundleState(workingDir);
-  const [summaryPath, notePath] = await Promise.all([
+  const [summaryPath, notePath, repliesPath, findingsPath] = await Promise.all([
     resolveBundleOutputPath(workingDir, bundleState.outputs?.summary?.path, 'Summary'),
     resolveBundleOutputPath(workingDir, DEFAULT_PUBLISH_PATHS.note, 'Review note'),
+    resolveBundleOutputPath(workingDir, DEFAULT_PUBLISH_PATHS.replies, 'Replies'),
+    resolveBundleOutputPath(workingDir, DEFAULT_PUBLISH_PATHS.findings, 'Findings'),
   ]);
-  const repliesPath = resolveWorkspacePath(workingDir, DEFAULT_PUBLISH_PATHS.replies);
-  const findingsPath = resolveWorkspacePath(workingDir, DEFAULT_PUBLISH_PATHS.findings);
   const patchPath = resolveWorkspacePath(workingDir, DEFAULT_PUBLISH_PATHS.patch);
   const [summaryContent, noteContent, replies, loadedFindings] = await Promise.all([
     readOptionalFile(summaryPath),

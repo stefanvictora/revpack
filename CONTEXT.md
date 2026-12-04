@@ -65,7 +65,7 @@ _Avoid_: Offline review, branch review
 ### Review Material
 
 **Agent Output**:
-Draft review material written by an agent for later inspection and publishing.
+Draft review material initially written by an agent for later inspection and publishing. A Finding or Reply remains Agent Output when a person saves a revision to its wording before Publish.
 _Avoid_: Bot comment, generated result
 
 **Generation Attribution**:

@@ -8,8 +8,16 @@ import type {
   ReviewThread,
 } from '../../core/types.js';
 import chalk from 'chalk';
+import { editDraftBody } from './publish-tui-editor.js';
 import { emitKeypressEvents } from 'node:readline';
-import { fitColumn, truncateColumn, visibleText, wrapText, wrapTextPreservingWhitespace } from '../terminal-text.js';
+import {
+  sanitizeTerminalText,
+  fitColumn,
+  truncateColumn,
+  visibleText,
+  wrapText,
+  wrapTextPreservingWhitespace,
+} from '../terminal-text.js';
 import { formatDiffPositionLabel } from '../../workspace/diff-context.js';
 import { renderMarkdownPreview, renderMarkdownPreviewLabel, renderMarkdownTitleLabel } from './publish-tui-markdown.js';
 import {
@@ -29,6 +37,14 @@ export type PublishTerminalKey =
   | 'escape'
   | 'interrupt'
   | 'resize'
+  | 'edit'
+  | 'save'
+  | 'left'
+  | 'right'
+  | 'home'
+  | 'end'
+  | 'backspace'
+  | 'delete'
   | 'other';
 
 export interface PublishTerminalMouseWheel {
@@ -38,7 +54,7 @@ export interface PublishTerminalMouseWheel {
   y: number;
 }
 
-export type PublishTerminalInput = PublishTerminalKey | PublishTerminalMouseWheel;
+export type PublishTerminalInput = PublishTerminalKey | PublishTerminalMouseWheel | { kind: 'text'; text: string };
 
 export interface PublishTerminal {
   readonly interactive: boolean;
@@ -52,11 +68,25 @@ export interface PublishTerminal {
 interface KeypressDetails {
   name?: string;
   ctrl?: boolean;
+  meta?: boolean;
+  sequence?: string;
 }
 
-function decodeNodeKey(value: string | undefined, key: KeypressDetails | undefined): PublishTerminalKey {
+function decodeNodeKey(value: string | undefined, key: KeypressDetails | undefined): PublishTerminalInput {
   if (key?.ctrl && key.name === 'c') return 'interrupt';
+  if (key?.ctrl && key.name === 's') return 'save';
+  if (key?.name === 'escape') return 'escape';
+  if (key?.ctrl || key?.meta) return 'other';
   switch (key?.name) {
+    case 'left':
+    case 'right':
+    case 'home':
+    case 'end':
+    case 'backspace':
+    case 'delete':
+      return key.name;
+    case 'tab':
+      return { kind: 'text', text: '\t' };
     case 'up':
       return 'up';
     case 'down':
@@ -68,14 +98,13 @@ function decodeNodeKey(value: string | undefined, key: KeypressDetails | undefin
     case 'return':
     case 'enter':
       return 'enter';
-    case 'escape':
-      return 'escape';
     case 'space':
       return 'space';
   }
   if (value === ' ') return 'space';
   if (value === 'a') return 'toggle-group';
-  return 'other';
+  if (value === 'e') return 'edit';
+  return value && !/\p{Cc}/u.test(value) ? { kind: 'text', text: value } : 'other';
 }
 
 class NodePublishTerminal implements PublishTerminal {
@@ -85,46 +114,75 @@ class NodePublishTerminal implements PublishTerminal {
   private shouldPauseOnStop = false;
   private alternateScreen = false;
   private mouseTracking = false;
-  private mouseBuffer = '';
-  private mouseSequencePending = false;
-  private queuedMouseEvents: PublishTerminalMouseWheel[] = [];
-  private pendingMouseResolver: ((event: PublishTerminalMouseWheel) => void) | undefined;
-  private readonly mouseSequencePrefix = '\u001b[<';
+  private mouseReport: string | undefined;
+  private pastedText: string | undefined;
+  private readonly queue: PublishTerminalInput[] = [];
+  private pendingRead?: (input: PublishTerminalInput) => void;
 
-  private readonly onInputData = (chunk: Buffer | string): void => {
-    this.mouseBuffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-
-    while (true) {
-      const start = this.mouseBuffer.indexOf(this.mouseSequencePrefix);
-      if (start < 0) {
-        this.mouseBuffer = this.mouseBuffer.slice(-2);
-        this.mouseSequencePending = false;
-        return;
-      }
-      if (start > 0) this.mouseBuffer = this.mouseBuffer.slice(start);
-
-      const match = /^(\d+);(\d+);(\d+)([Mm])/.exec(this.mouseBuffer.slice(this.mouseSequencePrefix.length));
-      if (!match) {
-        this.mouseSequencePending = true;
-        return;
-      }
-
-      this.mouseBuffer = this.mouseBuffer.slice(this.mouseSequencePrefix.length + match[0].length);
-      this.mouseSequencePending = this.mouseBuffer.startsWith(this.mouseSequencePrefix);
-      const button = Number(match[1]);
-      const buttonWithoutModifiers = button & ~(4 | 8 | 16);
-      if (buttonWithoutModifiers !== 64 && buttonWithoutModifiers !== 65) continue;
-
-      const event: PublishTerminalMouseWheel = {
-        kind: 'mouse-wheel',
-        direction: buttonWithoutModifiers === 64 ? 'up' : 'down',
-        x: Number(match[2]),
-        y: Number(match[3]),
-      };
-      if (this.pendingMouseResolver) this.pendingMouseResolver(event);
-      else this.queuedMouseEvents.push(event);
+  private enqueue(input: PublishTerminalInput): void {
+    if (this.pendingRead) {
+      const resolve = this.pendingRead;
+      this.pendingRead = undefined;
+      resolve(input);
+    } else {
+      this.queue.push(input);
     }
+  }
+
+  private readonly onResize = (): void => this.enqueue('resize');
+
+  private readonly onKeypress = (value: string | undefined, key?: KeypressDetails): void => {
+    if (this.pastedText !== undefined) {
+      if (key?.name === 'paste-end') {
+        this.enqueue({ kind: 'text', text: this.pastedText.replace(/\r\n?/g, '\n') });
+        this.pastedText = undefined;
+      } else {
+        this.pastedText += key?.sequence ?? value ?? '';
+      }
+      return;
+    }
+    if (key?.name === 'paste-start') {
+      this.pastedText = '';
+      return;
+    }
+    // Readline emits the SGR prefix as one key followed by individual digits and separators.
+    if (key?.sequence === '\u001b[<') {
+      this.mouseReport = '';
+      return;
+    }
+    if (this.mouseReport !== undefined) {
+      if (value && /^[\d;]$/.test(value) && this.mouseReport.length < 40) {
+        this.mouseReport += value;
+        return;
+      }
+      const fields = /^(\d+);(\d+);(\d+)$/.exec(this.mouseReport);
+      this.mouseReport = undefined;
+      if (fields && (value === 'M' || value === 'm')) {
+        const button = Number(fields[1]) & ~(4 | 8 | 16);
+        this.enqueue(
+          button === 64 || button === 65
+            ? {
+                kind: 'mouse-wheel',
+                direction: button === 64 ? 'up' : 'down',
+                x: Number(fields[2]),
+                y: Number(fields[3]),
+              }
+            : 'other',
+        );
+        return;
+      }
+    }
+    this.enqueue(decodeNodeKey(value, key));
   };
+
+  private detachInput(): void {
+    this.input.off('keypress', this.onKeypress);
+    this.output.off('resize', this.onResize);
+    this.queue.length = 0;
+    this.mouseReport = undefined;
+    this.pastedText = undefined;
+    this.pendingRead = undefined;
+  }
 
   constructor(
     private readonly input: NodeJS.ReadStream,
@@ -146,8 +204,9 @@ class NodePublishTerminal implements PublishTerminal {
     this.shouldPauseOnStop = this.input.readableFlowing !== true;
     this.started = true;
     try {
-      this.input.on('data', this.onInputData);
       emitKeypressEvents(this.input);
+      this.input.on('keypress', this.onKeypress);
+      this.output.on('resize', this.onResize);
       this.input.setRawMode?.(true);
       this.input.resume();
       this.alternateScreen = true;
@@ -155,9 +214,10 @@ class NodePublishTerminal implements PublishTerminal {
       this.output.write('\u001b[?25l');
       this.output.write('\u001b[?1000h\u001b[?1006h');
       this.mouseTracking = true;
+      this.output.write('\u001b[?2004h');
     } catch (error) {
       this.started = false;
-      this.input.off('data', this.onInputData);
+      this.detachInput();
       try {
         this.input.setRawMode?.(this.wasRaw);
       } catch {
@@ -170,6 +230,7 @@ class NodePublishTerminal implements PublishTerminal {
       }
       try {
         if (this.mouseTracking) {
+          this.output.write('\u001b[?2004l');
           this.output.write('\u001b[?1006l\u001b[?1000l');
           this.mouseTracking = false;
         }
@@ -198,7 +259,7 @@ class NodePublishTerminal implements PublishTerminal {
     if (!this.started) return;
     this.started = false;
     try {
-      this.input.off('data', this.onInputData);
+      this.detachInput();
       this.input.setRawMode?.(this.wasRaw);
     } finally {
       try {
@@ -206,6 +267,7 @@ class NodePublishTerminal implements PublishTerminal {
       } finally {
         try {
           if (this.mouseTracking) {
+            this.output.write('\u001b[?2004l');
             this.output.write('\u001b[?1006l\u001b[?1000l');
             this.mouseTracking = false;
           }
@@ -225,26 +287,10 @@ class NodePublishTerminal implements PublishTerminal {
   }
 
   readKey(): Promise<PublishTerminalInput> {
-    const queuedMouseEvent = this.queuedMouseEvents.shift();
-    if (queuedMouseEvent) return Promise.resolve(queuedMouseEvent);
-
+    const queued = this.queue.shift();
+    if (queued !== undefined) return Promise.resolve(queued);
     return new Promise((resolve) => {
-      const finish = (input: PublishTerminalInput): void => {
-        this.input.off('keypress', onKeypress);
-        this.output.off('resize', onResize);
-        this.pendingMouseResolver = undefined;
-        resolve(input);
-      };
-      const onKeypress = (value: string | undefined, key: KeypressDetails | undefined): void => {
-        if (this.mouseSequencePending) return;
-        finish(decodeNodeKey(value, key));
-      };
-      const onResize = (): void => {
-        finish('resize');
-      };
-      this.pendingMouseResolver = (event): void => finish(event);
-      this.input.once('keypress', onKeypress);
-      this.output.once('resize', onResize);
+      this.pendingRead = resolve;
     });
   }
 
@@ -260,6 +306,7 @@ export function createNodePublishTerminal(
 }
 
 export interface GuidedPublishModel {
+  saveBody(kind: 'finding' | 'reply', index: number, body: string): Promise<void>;
   provider: ProviderType;
   findings: ReadonlyArray<{ index: number; value: NewFinding }>;
   findingContexts: ReadonlyMap<number, string>;
@@ -279,66 +326,6 @@ const NON_INTERACTIVE_MESSAGE =
 
 function requireInteractive(terminal: PublishTerminal): void {
   if (!terminal.interactive) throw new Error(NON_INTERACTIVE_MESSAGE);
-}
-
-function skipCsiSequence(value: string, start: number): number {
-  for (let index = start; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code === 10) return index;
-    if (code >= 0x40 && code <= 0x7e) return index + 1;
-  }
-  return value.length;
-}
-
-function skipControlString(value: string, start: number): number {
-  for (let index = start; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code === 10) return index;
-    if (code === 7 || code === 0x9c) return index + 1;
-    if (code === 27 && value.charCodeAt(index + 1) === 0x5c) return index + 2;
-  }
-  return value.length;
-}
-
-function sanitizeTerminalText(value: string): string {
-  let sanitized = '';
-  let index = 0;
-  while (index < value.length) {
-    const code = value.charCodeAt(index);
-    if (code === 10) {
-      sanitized += '\n';
-      index += 1;
-      continue;
-    }
-    if (code === 9) {
-      sanitized += '  ';
-      index += 1;
-      continue;
-    }
-    if (code === 27) {
-      const next = value.charCodeAt(index + 1);
-      if (next === 0x5b) index = skipCsiSequence(value, index + 2);
-      else if (next === 0x5d || next === 0x50 || next === 0x58 || next === 0x5e || next === 0x5f) {
-        index = skipControlString(value, index + 2);
-      } else index += index + 1 < value.length ? 2 : 1;
-      continue;
-    }
-    if (code === 0x9b) {
-      index = skipCsiSequence(value, index + 1);
-      continue;
-    }
-    if (code === 0x90 || code === 0x98 || code === 0x9d || code === 0x9e || code === 0x9f) {
-      index = skipControlString(value, index + 1);
-      continue;
-    }
-    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
-      index += 1;
-      continue;
-    }
-    sanitized += value[index];
-    index += 1;
-  }
-  return sanitized;
 }
 
 const THREAD_ID_COLLATOR = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -610,13 +597,10 @@ function authorMention(author: string): string {
   return author.startsWith('@') ? author : `@${author}`;
 }
 
-function renderPreview(
-  model: GuidedPublishModel,
-  selection: SelectionState,
-  focus: FocusTarget | undefined,
-  width: number,
-): string[] {
-  if (focus?.kind === 'finding') {
+type DraftFocus = Extract<FocusTarget, { kind: 'finding' | 'reply' }>;
+
+function renderDraftContext(model: GuidedPublishModel, focus: DraftFocus, width: number): string[] {
+  if (focus.kind === 'finding') {
     const finding = model.findings.find(({ index }) => index === focus.index)?.value;
     if (!finding) return [];
     const context = model.findingContexts.get(focus.index);
@@ -626,34 +610,48 @@ function renderPreview(
       ...severityHeading(finding.severity, finding.category, width),
       ...dimWrapped(`${path} · ${positionLabel}`, width),
       ...(context ? ['', ...wrapCodeContext(context, width)] : []),
-      '',
-      ...renderMarkdownPreview(finding.body, width),
-      ...generationAttributionLines(finding.generation, width),
     ];
   }
-  if (focus?.kind === 'reply') {
-    const reply = model.replies.find(({ index }) => index === focus.index)?.value;
-    if (!reply) return [];
-    const context = model.replyContexts.get(focus.index);
-    const replyPositionLabel = context?.position ? formatDiffPositionLabel(context.position) : null;
-    const contextPosition = context?.position
-      ? `${context.position.filePath}${replyPositionLabel ? ` · ${replyPositionLabel}` : ''}`
-      : null;
-    const originalComment = context?.comments[0];
+  const reply = model.replies.find(({ index }) => index === focus.index)?.value;
+  if (!reply) return [];
+  const context = model.replyContexts.get(focus.index);
+  const replyPositionLabel = context?.position ? formatDiffPositionLabel(context.position) : null;
+  const contextPosition = context?.position
+    ? `${context.position.filePath}${replyPositionLabel ? ` · ${replyPositionLabel}` : ''}`
+    : null;
+  const originalComment = context?.comments[0];
+  return [
+    ...boldWrapped(`Reply ${reply.threadId}${reply.resolve ? ' · resolves thread' : ''}`, width),
+    ...(contextPosition ? dimWrapped(contextPosition, width) : []),
+    '',
+    ...(originalComment
+      ? [
+          ...dimWrapped(`In reply to ${authorMention(originalComment.author)}:`, width),
+          '',
+          ...compactReplyContext(originalComment.body, width),
+        ]
+      : dimWrapped(`Thread context unavailable for ${reply.threadId}.`, width)),
+  ];
+}
+
+function focusedDraft(model: GuidedPublishModel, focus: DraftFocus): NewFinding | ReplyDraft {
+  const drafts = focus.kind === 'finding' ? model.findings : model.replies;
+  return drafts.find(({ index }) => index === focus.index)!.value;
+}
+
+function renderPreview(
+  model: GuidedPublishModel,
+  selection: SelectionState,
+  focus: FocusTarget | undefined,
+  width: number,
+): string[] {
+  if (focus?.kind === 'finding' || focus?.kind === 'reply') {
+    const draft = focusedDraft(model, focus);
     return [
-      ...boldWrapped(`Reply ${reply.threadId}${reply.resolve ? ' · resolves thread' : ''}`, width),
-      ...(contextPosition ? dimWrapped(contextPosition, width) : []),
+      ...renderDraftContext(model, focus, width),
       '',
-      ...(originalComment
-        ? [
-            ...dimWrapped(`In reply to ${authorMention(originalComment.author)}:`, width),
-            '',
-            ...compactReplyContext(originalComment.body, width),
-          ]
-        : dimWrapped(`Thread context unavailable for ${reply.threadId}.`, width)),
-      '',
-      ...renderMarkdownPreview(reply.body, width),
-      ...generationAttributionLines(reply.generation, width),
+      ...renderMarkdownPreview(draft.body, width),
+      ...generationAttributionLines(draft.generation, width),
     ];
   }
   if (focus?.kind === 'summary') {
@@ -710,7 +708,7 @@ interface SelectionLayout {
 }
 
 const SELECTION_KEY_HELP =
-  '↑↓/wheel navigate  Space toggle  a toggle section  PgUp/PgDn preview  Enter continue  Esc cancel';
+  '↑↓/wheel navigate  Space toggle  e edit draft  a toggle section  PgUp/PgDn preview  Enter continue  Esc cancel';
 
 function selectionFooterLines(model: GuidedPublishModel, selection: SelectionState, columns: number): string[] {
   const selectedCount =
@@ -780,7 +778,7 @@ function mouseWheelRegion(
   return row >= previewTop && row < previewTop + layout.previewHeight ? 'preview' : undefined;
 }
 
-function previewWheelStep(
+function previewViewportHeight(
   model: GuidedPublishModel,
   selection: SelectionState,
   focus: FocusTarget | undefined,
@@ -789,7 +787,7 @@ function previewWheelStep(
   const footerLines = selectionFooterLines(model, selection, dimensions.columns);
   const materialHeight = selectionMaterialLines(model, selection, focus).length;
   const layout = selectionLayout(dimensions, footerLines.length, showPreviewHeading(focus), materialHeight);
-  return Math.max(1, Math.floor(layout.previewHeight / 3));
+  return layout.previewHeight;
 }
 
 function showPreviewHeading(focus: FocusTarget | undefined): boolean {
@@ -1072,6 +1070,20 @@ export async function runGuidedPublish(
       }
       if (key === 'enter') {
         confirming = true;
+      } else if (key === 'edit' && (focus?.kind === 'finding' || focus?.kind === 'reply')) {
+        const draft = focusedDraft(model, focus);
+        const result = await editDraftBody(
+          terminal,
+          draft.body,
+          (width) => renderDraftContext(displayModel, focus, width),
+          (body) => model.saveBody(focus.kind, focus.index, body),
+        );
+        if (result === null) return null;
+        if (result !== undefined) {
+          draft.body = result;
+          focusedDraft(displayModel, focus).body = sanitizeTerminalText(result);
+          previewOffset = 0;
+        }
       } else if (key === 'space' && focus) {
         toggleFocused(selection, focus);
       } else if (key === 'toggle-group' && focus) {
@@ -1082,20 +1094,18 @@ export async function runGuidedPublish(
       } else if (key === 'down') {
         focusIndex = Math.min(targets.length - 1, focusIndex + 1);
         previewOffset = 0;
-      } else if (key === 'page-up') {
-        previewOffset = Math.max(0, previewOffset - Math.max(1, Math.floor(terminal.dimensions().rows / 3)));
-      } else if (key === 'page-down') {
-        previewOffset = Math.min(
-          maximumPreviewOffset(displayModel, selection, focus, terminal.dimensions()),
-          previewOffset + Math.max(1, Math.floor(terminal.dimensions().rows / 3)),
-        );
-      } else if (typeof key !== 'string') {
+      } else if (key === 'page-up' || key === 'page-down') {
+        const height = previewViewportHeight(displayModel, selection, focus, dimensions);
+        const step = Math.min(height, Math.max(1, Math.floor(dimensions.rows / 3)));
+        previewOffset += key === 'page-up' ? -step : step;
+        previewOffset = Math.max(0, previewOffset);
+      } else if (typeof key !== 'string' && key.kind === 'mouse-wheel') {
         const region = mouseWheelRegion(displayModel, selection, focus, dimensions, key);
         if (region === 'list') {
           focusIndex = Math.min(targets.length - 1, Math.max(0, focusIndex + (key.direction === 'down' ? 1 : -1)));
           previewOffset = 0;
         } else if (region === 'preview') {
-          const step = previewWheelStep(displayModel, selection, focus, dimensions);
+          const step = Math.max(1, Math.floor(previewViewportHeight(displayModel, selection, focus, dimensions) / 3));
           const maximumOffset = maximumPreviewOffset(displayModel, selection, focus, dimensions);
           previewOffset = Math.min(
             maximumOffset,

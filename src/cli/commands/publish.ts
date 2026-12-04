@@ -11,7 +11,7 @@ import { createOrchestrator, getRepoFromGit, handleError } from '../helpers.js';
 import { computeContentHash } from '../../workspace/thread-digest.js';
 import { mergeWithMarkers, MARKER_START, MARKER_END } from '../../workspace/description-summary.js';
 import { buildFindingHeader } from '../../workspace/finding-formatter.js';
-import { loadPublishMaterial, type PublishMaterial } from '../../workspace/publish-material.js';
+import { loadPublishMaterial, saveDraftBody, type PublishMaterial } from '../../workspace/publish-material.js';
 import {
   executePublishPlan,
   selectAllPublishMaterial,
@@ -592,6 +592,7 @@ async function determineBundleFreshness(
 
 function toGuidedPublishModel(material: PublishMaterial): GuidedPublishModel {
   return {
+    saveBody: (kind, index, body) => saveDraftBody(material, kind, index, body),
     provider: material.bundleState.target.provider,
     findings: material.findings.map(({ index, value }) => ({ index, value })),
     findingContexts: material.findingContexts,
@@ -742,7 +743,7 @@ async function guidedPublish(
   const refreshStaleBundle = async (): Promise<boolean> => {
     const staleChoice = await runStalePrompt(terminal);
     if (staleChoice === 'cancel') {
-      console.log(chalk.dim('Publishing cancelled. No drafts were changed.'));
+      console.log(chalk.dim('Publishing cancelled.'));
       return false;
     }
     try {
@@ -776,7 +777,7 @@ async function guidedPublish(
 
     const selection = await runSelector(toGuidedPublishModel(material), terminal);
     if (!selection) {
-      console.log(chalk.dim('Publishing cancelled. No drafts were changed.'));
+      console.log(chalk.dim('Publishing cancelled.'));
       return;
     }
 

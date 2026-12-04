@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { assertPublishMaterialUnchanged, loadPublishMaterial, removePublishedDrafts } from './publish-material.js';
+import {
+  assertPublishMaterialUnchanged,
+  loadPublishMaterial,
+  removePublishedDrafts,
+  saveDraftBody,
+} from './publish-material.js';
 
 describe('publish material workspace model', () => {
   let workingDir: string;
@@ -179,6 +184,42 @@ describe('publish material workspace model', () => {
     expect(material.findings[0]).toMatchObject({ index: 0, value: { severity: 'high', newLine: 2 } });
     expect(material.findings[0].raw).toEqual(finding);
     expect(material.findingContexts.get(0)).toBe('       1 │ const value = read();\n+ |    2 │ audit(value);');
+    await saveDraftBody(material, 'finding', 0, 'Revised finding');
+    expect(await fs.readFile(material.findingsPath, 'utf8').then(JSON.parse)).toEqual([
+      { ...finding, body: 'Revised finding' },
+    ]);
+    expect(material.findings[0].value.body).toBe('Revised finding');
+  });
+
+  it('refuses to overwrite a queue changed since opening or saving the editor', async () => {
+    const outputs = path.join(workingDir, '.revpack', 'outputs');
+    const draft = { threadId: 'T-001', resolve: true, body: 'Initial' };
+    await fs.mkdir(outputs);
+    const file = path.join(outputs, 'replies.json');
+    await fs.writeFile(file, JSON.stringify([draft]));
+    const material = await loadPublishMaterial(workingDir);
+    await saveDraftBody(material, 'reply', 0, 'First edit');
+    const external = [{ ...draft, body: 'Edited elsewhere' }];
+    await fs.writeFile(file, JSON.stringify(external));
+    await expect(saveDraftBody(material, 'reply', 0, 'Second edit')).rejects.toThrow('Reopen Guided Publish');
+    expect(material.replies[0].value.body).toBe('First edit');
+    expect(await fs.readFile(file, 'utf8').then(JSON.parse)).toEqual(external);
+  });
+
+  it('updates only the requested reply and rejects missing or empty edits', async () => {
+    const outputs = path.join(workingDir, '.revpack', 'outputs');
+    await fs.mkdir(outputs);
+    const first = { threadId: 'T-010', resolve: false, body: 'Keep', extra: 1 };
+    const second = { threadId: 'T-002', resolve: true, body: 'Revise', extra: 2 };
+    const file = path.join(outputs, 'replies.json');
+    await fs.writeFile(file, JSON.stringify([first, second]));
+    const material = await loadPublishMaterial(workingDir);
+    await expect(saveDraftBody(material, 'reply', 1, ' \n\t')).rejects.toThrow('Enter some text');
+    await expect(saveDraftBody(material, 'reply', 5, 'Text')).rejects.toThrow('Draft unavailable');
+    expect(await fs.readFile(file, 'utf8').then(JSON.parse)).toEqual([first, second]);
+    await saveDraftBody(material, 'reply', 1, 'First revision');
+    await saveDraftBody(material, 'reply', 1, 'Final revision');
+    expect(await fs.readFile(file, 'utf8').then(JSON.parse)).toEqual([first, { ...second, body: 'Final revision' }]);
   });
 
   it('removes successful original indexes while preserving deferred replies in order', async () => {
