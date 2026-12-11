@@ -1,4 +1,4 @@
-import type { ReviewTarget, ReviewTargetRef, ReviewThread, ReviewVersion } from '../core/types.js';
+import type { ReviewTarget, ReviewTargetRef, ReviewTask, ReviewThread, ReviewVersion } from '../core/types.js';
 
 /**
  * Position for creating a new discussion thread on a diff.
@@ -67,6 +67,9 @@ export interface ReviewProvider {
 
   /** List all threads (resolved + unresolved). */
   listAllThreads(ref: ReviewTargetRef): Promise<ReviewThread[]>;
+
+  /** Optional read-only task context for prepare. */
+  listTasks?(ref: ReviewTargetRef): Promise<ReviewTask[]>;
 
   /** List diff versions (for incremental review). */
   getDiffVersions(ref: ReviewTargetRef): Promise<ReviewVersion[]>;

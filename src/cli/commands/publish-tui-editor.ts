@@ -1,10 +1,16 @@
 import stringWidth from 'string-width';
 import { sanitizeTerminalText, wrapText } from '../terminal-text.js';
-import type { PublishTerminal, PublishTerminalInput } from './publish-tui.js';
+import type { PublishTerminal, PublishTerminalInput, PublishTerminalKey } from './publish-tui.js';
 
 const graphemes = new Intl.Segmenter();
 
-const editorText = { edit: 'e', 'toggle-group': 'a', space: ' ', enter: '\n' } as const;
+const editorText: Partial<Record<PublishTerminalKey, string>> = {
+  edit: 'e',
+  'toggle-group': 'a',
+  'toggle-resolve': 'r',
+  space: ' ',
+  enter: '\n',
+};
 
 interface Cell {
   offset: number;
@@ -68,7 +74,7 @@ class DraftBuffer {
     }
     let inserted = '';
     if (typeof key === 'object' && key.kind === 'text') inserted = key.text;
-    if (key === 'edit' || key === 'toggle-group' || key === 'space' || key === 'enter') inserted = editorText[key];
+    if (typeof key === 'string') inserted = editorText[key] ?? '';
     if (!inserted && key !== 'backspace' && key !== 'delete') return;
     const start = key === 'backspace' ? previous : this.cursor;
     const end = key === 'delete' ? next : this.cursor;

@@ -915,6 +915,38 @@ describe('publish command internals', () => {
     expect(JSON.parse(await fs.readFile(repliesPath, 'utf8'))).toEqual([{ ...original, body: 'Draft\nRevision' }]);
   });
 
+  it('publishes both replies and only resolves the thread chosen in Guided Publish', async () => {
+    await writeBundleState('gitlab');
+    const outputs = path.join(tmpDir, '.revpack', 'outputs');
+    await fs.mkdir(outputs, { recursive: true });
+    await fs.writeFile(
+      path.join(outputs, 'replies.json'),
+      JSON.stringify([
+        { threadId: 'T-002', body: 'Second', resolve: false },
+        { threadId: 'T-001', body: 'First', resolve: true },
+      ]),
+    );
+    const terminal = makeTerminal();
+    const keys = ['toggle-resolve', 'down', 'toggle-resolve', 'enter', 'enter'];
+    terminal.readKey.mockImplementation(() => {
+      if (!keys.length) throw new Error('No more input');
+      return keys.shift();
+    });
+    const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      publishReply: vi.fn(),
+      resolveThread: vi.fn(),
+      publishCheckpoint: vi.fn(),
+      workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
+    };
+    await __testing.guidedPublish(
+      { refresh: false },
+      { terminal, createOrchestrator: vi.fn().mockResolvedValue(orchestrator) },
+    );
+    expect(orchestrator.publishReply).toHaveBeenCalledTimes(2);
+    expect(orchestrator.resolveThread).toHaveBeenCalledExactlyOnceWith(undefined, 'T-002', 'group/project');
+  });
+
   it('hands an accepted guided selection to the shared executor without refreshing when disabled', async () => {
     await writeBundleState('gitlab');
     await fs.mkdir(path.join(tmpDir, '.revpack', 'outputs'), { recursive: true });

@@ -8,6 +8,7 @@ import type {
   ReviewComment,
   ReviewTarget,
   ReviewTargetRef,
+  ReviewTask,
   ReviewThread,
   ReviewVersion,
 } from '../../core/types.js';
@@ -133,6 +134,19 @@ export class BitbucketCloudProvider implements ReviewProvider {
       { pagelen: '100' },
     );
     return this.mapReviewThreads(ref, comments);
+  }
+
+  async listTasks(ref: ReviewTargetRef): Promise<ReviewTask[]> {
+    const tasks = await this.requestPaginated<BitbucketTask>(
+      `${this.repoPath(ref.repository)}/pullrequests/${ref.targetId}/tasks`,
+      { pagelen: '100' },
+    );
+    return tasks.map((task) => ({
+      id: task.id?.toString(),
+      body: task.content?.raw ?? '',
+      resolved: task.state === 'RESOLVED',
+      commentId: task.comment?.id?.toString(),
+    }));
   }
 
   async getDiffVersions(ref: ReviewTargetRef): Promise<ReviewVersion[]> {
@@ -432,23 +446,30 @@ export class BitbucketCloudProvider implements ReviewProvider {
   }
 
   private mapReviewThreads(ref: ReviewTargetRef, comments: BitbucketComment[]): ReviewThread[] {
-    const topLevel = new Map<number, BitbucketComment>();
-    for (const comment of comments) {
-      if (!this.isVisibleComment(comment) || comment.parent) continue;
-      topLevel.set(comment.id, comment);
-    }
-
+    const byId = new Map(comments.map((comment) => [comment.id, comment]));
+    const topLevel = comments.filter((comment) => !comment.parent && this.isVisibleComment(comment));
+    const rootIds = new Map(topLevel.map((comment) => [comment.id, comment.id]));
     const replies = new Map<number, BitbucketComment[]>();
     for (const comment of comments) {
       if (!this.isVisibleComment(comment) || !comment.parent) continue;
-      const parentId = comment.parent.id;
-      if (!topLevel.has(parentId)) continue;
-      const parentReplies = replies.get(parentId) ?? [];
-      parentReplies.push(comment);
-      replies.set(parentId, parentReplies);
+      // Cache ancestry separately so nested replies stay in the API's chronological order.
+      const path = new Set<number>([comment.id]);
+      let parentId = comment.parent.id;
+      while (!rootIds.has(parentId) && !path.has(parentId)) {
+        const parent = byId.get(parentId);
+        if (!parent?.parent) break;
+        path.add(parentId);
+        parentId = parent.parent.id;
+      }
+      const rootId = rootIds.get(parentId);
+      if (rootId === undefined) continue;
+      for (const id of path) rootIds.set(id, rootId);
+      const threadReplies = replies.get(rootId) ?? [];
+      threadReplies.push(comment);
+      replies.set(rootId, threadReplies);
     }
 
-    return [...topLevel.values()].map((comment): ReviewThread => {
+    return topLevel.map((comment): ReviewThread => {
       const threadComments = [comment, ...(replies.get(comment.id) ?? [])];
       const revision = comment.inline?.path
         ? parseBitbucketCodeLink(this.apiBaseUrl, ref.repository, comment.inline.path, comment.links?.code?.href)
@@ -573,6 +594,13 @@ interface BitbucketPullRequestEndpoint {
 
 interface BitbucketCommit {
   hash?: string;
+}
+
+interface BitbucketTask {
+  id?: number;
+  state: string;
+  content?: { raw?: string | null } | null;
+  comment?: { id?: number } | null;
 }
 
 interface BitbucketComment {

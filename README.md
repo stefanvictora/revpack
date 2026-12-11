@@ -86,6 +86,7 @@ The bundle gives the agent the review context it needs:
 .revpack/
   CONTEXT.md              # agent entry point
   description.md          # PR/MR description
+  tasks.md                # Bitbucket Cloud tasks, when present
   commits.md              # commit messages as intent context, when available
   threads/                # active review discussions
   resolved-threads/       # resolved review discussions kept as context
@@ -118,6 +119,7 @@ Agent-authored findings and replies carry per-item model attribution when the ag
 Run bare `revpack publish` in an interactive terminal to open Guided Publish. It shows every category in a keyboard-navigable list and a complete preview of the highlighted item before anything is published. Findings and replies can be selected individually.
 
 - Use Up and Down to navigate.
+- Press `r` on a reply to switch between replying only and resolving the thread after posting. This choice applies to the current run. The saved draft keeps its original setting.
 - Press `e` on a finding or reply to edit its Markdown alongside the code or thread context. Enter inserts a new line. Ctrl+S saves the local draft and returns to the preview. Esc leaves the editor and asks before discarding changes. Selection and attribution are preserved, and saved edits survive cancelling Publish.
 - Press Space to toggle an item or group header, or `a` to toggle every selectable item in the focused group.
 - Use Page Up and Page Down to scroll the preview.

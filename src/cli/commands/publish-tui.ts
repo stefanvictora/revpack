@@ -31,6 +31,7 @@ export type PublishTerminalKey =
   | 'down'
   | 'space'
   | 'toggle-group'
+  | 'toggle-resolve'
   | 'page-up'
   | 'page-down'
   | 'enter'
@@ -103,6 +104,7 @@ function decodeNodeKey(value: string | undefined, key: KeypressDetails | undefin
   }
   if (value === ' ') return 'space';
   if (value === 'a') return 'toggle-group';
+  if (value === 'r') return 'toggle-resolve';
   if (value === 'e') return 'edit';
   return value && !/\p{Cc}/u.test(value) ? { kind: 'text', text: value } : 'other';
 }
@@ -419,11 +421,13 @@ function initialSelection(model: GuidedPublishModel): SelectionState {
 }
 
 function toPublishSelection(model: GuidedPublishModel, selection: SelectionState): PublishSelection {
+  const replies = model.replies.filter((reply) => selection.replyIndexes.has(reply.index));
   return {
     findingIndexes: model.findings
       .filter((finding) => selection.findingIndexes.has(finding.index))
       .map((finding) => finding.index),
-    replyIndexes: model.replies.filter((reply) => selection.replyIndexes.has(reply.index)).map((reply) => reply.index),
+    replyIndexes: replies.map((reply) => reply.index),
+    resolveReplyIndexes: replies.filter((reply) => reply.value.resolve).map((reply) => reply.index),
     summary: selection.summary,
     note: selection.note,
     checkpoint: selection.checkpoint,
@@ -621,7 +625,7 @@ function renderDraftContext(model: GuidedPublishModel, focus: DraftFocus, width:
     : null;
   const originalComment = context?.comments[0];
   return [
-    ...boldWrapped(`Reply ${reply.threadId}${reply.resolve ? ' · resolves thread' : ''}`, width),
+    ...boldWrapped(`Reply ${reply.threadId} · ${reply.resolve ? 'resolves thread' : 'reply only'}`, width),
     ...(contextPosition ? dimWrapped(contextPosition, width) : []),
     '',
     ...(originalComment
@@ -708,7 +712,7 @@ interface SelectionLayout {
 }
 
 const SELECTION_KEY_HELP =
-  '↑↓/wheel navigate  Space toggle  e edit draft  a toggle section  PgUp/PgDn preview  Enter continue  Esc cancel';
+  '↑↓/wheel navigate  Space toggle  e edit  r toggle resolution  a toggle section  PgUp/PgDn scroll  Enter next  Esc cancel';
 
 function selectionFooterLines(model: GuidedPublishModel, selection: SelectionState, columns: number): string[] {
   const selectedCount =
@@ -961,6 +965,10 @@ function renderConfirmation(model: GuidedPublishModel, selection: SelectionState
   if (selection.summary) items.push('Summary');
   if (selection.note) items.push('Review note');
   if (selection.checkpoint) items.push('Checkpoint');
+  if (selection.replyIndexes.size) {
+    const count = model.replies.filter(({ index, value }) => selection.replyIndexes.has(index) && value.resolve).length;
+    items.push(`Resolve after replying: ${count} of ${selection.replyIndexes.size}`);
+  }
   if (items.length === 0) items.push('Nothing');
 
   const remaining = remainingDraftMessage(model, selection);
@@ -1070,6 +1078,10 @@ export async function runGuidedPublish(
       }
       if (key === 'enter') {
         confirming = true;
+      } else if (key === 'toggle-resolve' && focus?.kind === 'reply') {
+        const reply = displayModel.replies.find(({ index }) => index === focus.index)!.value;
+        reply.resolve = !reply.resolve;
+        previewOffset = 0;
       } else if (key === 'edit' && (focus?.kind === 'finding' || focus?.kind === 'reply')) {
         const draft = focusedDraft(model, focus);
         const result = await editDraftBody(

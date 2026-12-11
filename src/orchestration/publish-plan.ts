@@ -80,6 +80,9 @@ export async function executePublishPlan(options: ExecutePublishPlanOptions): Pr
     selection.replyIndexes,
     new Set(material.replies.map((draft) => draft.index)),
   );
+  const resolutions = selection.resolveReplyIndexes
+    ? validateIndexes('resolution', selection.resolveReplyIndexes, selectedReplies)
+    : undefined;
   const selectedFindings = validateIndexes(
     'finding',
     selection.findingIndexes,
@@ -126,7 +129,7 @@ export async function executePublishPlan(options: ExecutePublishPlanOptions): Pr
         publishedAt: new Date().toISOString(),
       });
       if (!tracked) throw new Error(`Could not record the published reply ${reply.value.threadId}.`);
-      if (reply.value.resolve) {
+      if (resolutions?.has(reply.index) ?? reply.value.resolve) {
         resolving = true;
         await orchestrator.resolveThread(undefined, reply.value.threadId, repository);
         resolving = false;

@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Guided Publish lets you press `r` on a reply to choose whether to resolve the thread after posting it in this run.
+- Bitbucket Cloud bundles include open and completed pull request tasks in `.revpack/tasks.md`, with related thread IDs when available.
 - Guided Publish can edit the Markdown of a focused finding or reply with `e`. Saved changes stay in the local draft, including when you defer the item or cancel publishing.
 - Guided Publish now supports mouse-wheel scrolling: the preview scrolls when the pointer is over it, while the selection list navigates when the pointer is over the list.
 - Agent-authored findings and replies now carry the exact model ID when the harness supplies it for that draft. Publish appends a model-specific or generic AI footer, Guided Publish previews the footer and warns when model metadata is unavailable, and reply bodies supplied directly with `--body` use publication-only attribution.
@@ -26,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bitbucket Cloud threads now include replies to replies in chronological order.
 - Updated runtime dependencies to address published security advisories in Handlebars, Undici, and Zod. Removed the unused configuration dependency that pulled fast-uri into production installs.
 - Prepared review bundles now identify Bitbucket Cloud pull requests correctly in the agent context.
 - Bitbucket Cloud thread resolution now sends an empty POST without a JSON content-type header. If resolution fails after a reply is posted, the publish report identifies the posted reply and the failed resolution separately. Revpack only suggests checking inline anchors for rejected inline comments.

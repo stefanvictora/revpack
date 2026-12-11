@@ -38,6 +38,7 @@ Behavior:
 - If the current git branch no longer matches the bundled PR/MR source branch, `prepare` stops and asks you to switch branches or run `clean`.
 - Thread IDs such as `T-001` are derived from the provider's thread creation order. They stay stable unless existing provider threads are deleted.
 - Resolved review threads are exported to `.revpack/resolved-threads/` as context and can still receive replies by `T-NNN` ID.
+- Bitbucket Cloud threads include nested replies in chronological order. When the PR has tasks, `.revpack/tasks.md` lists open and completed tasks with related comment and thread IDs where available. Tasks are read-only context and stay separate from the description and checkpoint comparisons. If the task request fails, prepare removes the previous list and flags the missing context in `.revpack/CONTEXT.md`.
 - Positional thread Markdown reconstructs Thread Context from local Git. If the normal thread response already includes provider-rendered context, revpack keeps it only as a fallback; it does not make additional provider requests for historical patches. If neither local history nor embedded context is available, only the affected thread says so; inspect the checked-out source or `.revpack/diffs/latest.patch` for current code.
 
 Local mode:
@@ -111,6 +112,7 @@ Bare `revpack publish` starts Guided Publish, a TTY-only preview-and-selection s
 - Up and Down move the highlight through groups and items.
 - Space toggles the highlighted item or every selectable item when a group header is highlighted.
 - `a` toggles every selectable item in the focused group.
+- `r` on a reply toggles whether to resolve its thread after posting. The preview shows `reply only` or `resolves thread`. Use `reply only` to leave the decision to the author. The choice lasts for this run and leaves the saved draft unchanged. It never reopens a resolved thread.
 - Page Up and Page Down scroll the complete preview independently.
 - Enter continues to a confirmation showing what will publish and how many drafts will remain.
 - Escape cancels or returns from confirmation to selection; Ctrl+C cancels immediately.

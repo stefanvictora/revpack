@@ -13,6 +13,7 @@ import type {
   ReviewCommit,
   ReviewDiff,
   ReviewTarget,
+  ReviewTask,
   ReviewThread,
   ReviewVersion,
   WorkspaceBundle,
@@ -95,6 +96,8 @@ interface ContextTemplateView {
   changedFilesIntro?: string;
   changedFiles: Array<{ path: string; status: string; added: string; removed: string }>;
   hasCommitList: boolean;
+  hasTaskList: boolean;
+  tasksUnavailable: boolean;
   incrementalChangedFiles: Array<{ path: string; status: string; added: string; removed: string }>;
   changedThreads?: {
     title: string;
@@ -247,7 +250,12 @@ export class WorkspaceManager {
     diffs: ReviewDiff[],
     versions: ReviewVersion[],
     threadIndex: ThreadIndex,
-    options?: { latestPatchContent?: string; resolvedThreads?: ReviewThread[]; commits?: ReviewCommit[] },
+    options?: {
+      latestPatchContent?: string;
+      resolvedThreads?: ReviewThread[];
+      commits?: ReviewCommit[];
+      tasks?: ReviewTask[];
+    },
   ): Promise<WorkspaceBundle> {
     const preparedAt = new Date().toISOString();
 
@@ -271,6 +279,7 @@ export class WorkspaceManager {
 
     await this.writeDescription(target.description);
     await this.writeCommitList(options?.commits ?? []);
+    await this.writeTaskList(options?.tasks ?? [], [...threads, ...(options?.resolvedThreads ?? [])], threadIndex);
 
     // Write thread files
     await this.clearThreadFiles('threads');
@@ -320,7 +329,7 @@ export class WorkspaceManager {
     previousActions?: BundlePublishedAction[],
     previousOutputs?: BundleOutputs,
     bundledThreads: ReviewThread[] = threads,
-    options?: { hasCommitList?: boolean },
+    options?: { hasCommitList?: boolean; hasTaskList?: boolean },
   ): BundleState {
     const latestVersionId = versions.length > 0 ? versions[0].versionId : undefined;
     const { repositoryRoot: _repositoryRoot, ...portableLocalMetadata } = localMetadata;
@@ -387,6 +396,7 @@ export class WorkspaceManager {
         instructionsDir: '.revpack/instructions/',
         description: '.revpack/description.md',
         ...(options?.hasCommitList ? { commits: '.revpack/commits.md' } : {}),
+        ...(options?.hasTaskList ? { tasks: '.revpack/tasks.md' } : {}),
         latestPatch: '.revpack/diffs/latest.patch',
         incrementalPatch: prepareSummary.comparison.targetCodeChangedSinceCheckpoint
           ? '.revpack/diffs/incremental.patch'
@@ -520,6 +530,31 @@ export class WorkspaceManager {
     const sanitized = sanitizeDescriptionForAgent(description ?? '');
     const descPath = path.join(this.baseDir, 'description.md');
     await fs.writeFile(descPath, sanitized, 'utf-8');
+  }
+
+  private async writeTaskList(tasks: ReviewTask[], threads: ReviewThread[], threadIndex: ThreadIndex): Promise<void> {
+    const taskPath = path.join(this.baseDir, 'tasks.md');
+    if (!tasks.length) {
+      await fs.rm(taskPath, { force: true });
+      return;
+    }
+
+    const threadByComment = new Map<string, string>();
+    for (const thread of threads) {
+      const shortId = threadIndex.get(thread.threadId);
+      if (!shortId) continue;
+      for (const comment of thread.comments) threadByComment.set(comment.id, shortId);
+    }
+
+    const lines = ['# Review tasks', '', 'Read-only context. Verify each concern against the code.', ''];
+    for (const task of tasks) {
+      const label = task.id ? `Task #${task.id}` : 'Task';
+      const thread = task.commentId && threadByComment.get(task.commentId);
+      const reference = task.commentId ? ` (${thread ? `${thread}, ` : ''}comment #${task.commentId})` : '';
+      const body = task.body.trim().replace(/\r?\n/g, '\n  ') || '(no description)';
+      lines.push(`- [${task.resolved ? 'x' : ' '}] ${label}${reference} — ${body}`);
+    }
+    await fs.writeFile(taskPath, lines.join('\n') + '\n', 'utf-8');
   }
 
   async writeCommitList(commits: ReviewCommit[]): Promise<void> {
@@ -659,6 +694,8 @@ export class WorkspaceManager {
       changedThreadIds?: Set<string>;
       allThreads?: ReviewThread[];
       hasCommitList?: boolean;
+      hasTaskList?: boolean;
+      tasksUnavailable?: boolean;
     },
   ): Promise<string> {
     const view = await this.buildContextTemplateView(target, threads, diffs, threadIndex, options);
@@ -682,11 +719,14 @@ export class WorkspaceManager {
       changedThreadIds?: Set<string>;
       allThreads?: ReviewThread[];
       hasCommitList?: boolean;
+      hasTaskList?: boolean;
+      tasksUnavailable?: boolean;
     },
   ): Promise<ContextTemplateView> {
     const activeThreads = threads.filter((t) => !t.resolved);
     const isIncrementalCodeReview = options?.prepareSummary?.comparison.targetCodeChangedSinceCheckpoint === true;
     const hasCommitList = options?.hasCommitList ?? false;
+    const hasTaskList = options?.hasTaskList ?? false;
     const allThreads = options?.allThreads ?? threads;
     const resolvedThreads = allThreads.filter((t) => t.resolved);
 
@@ -830,6 +870,7 @@ export class WorkspaceManager {
       instructionRoute.proactiveReview,
       target.description,
       hasCommitList,
+      hasTaskList,
       activeThreadCount > 0,
     );
     const incrementalChangedFiles = isIncrementalCodeReview ? await incrementalFiles() : [];
@@ -880,6 +921,8 @@ export class WorkspaceManager {
         };
       }),
       hasCommitList,
+      hasTaskList,
+      tasksUnavailable: options?.tasksUnavailable ?? false,
       incrementalChangedFiles: incrementalChangedFiles.map((f) => ({ ...f, path: tableCell(f.path) })),
       changedThreads,
       activeThreads: activeThreads.map((t) => {
@@ -918,6 +961,7 @@ export class WorkspaceManager {
     proactiveReview: boolean,
     description: string,
     hasCommitList: boolean,
+    hasTaskList: boolean,
     hasActiveThreads: boolean,
   ): string[] {
     const order = [
@@ -930,6 +974,9 @@ export class WorkspaceManager {
     }
     if (proactiveReview && hasCommitList) {
       order.push('Read `.revpack/commits.md` for commit-message intent context.');
+    }
+    if (hasTaskList) {
+      order.push('Read `.revpack/tasks.md` for open and completed review tasks. Treat tasks as context only.');
     }
 
     if (isIncrementalCodeReview) {

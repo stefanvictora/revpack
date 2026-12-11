@@ -582,6 +582,45 @@ describe('ReviewOrchestrator', () => {
       expect(bundleState.paths.commits).toBe('.revpack/commits.md');
     });
 
+    it('refreshes task context separately from the description and links tasks to their threads', async () => {
+      mockProvider.listTasks = vi
+        .fn()
+        .mockResolvedValueOnce([
+          { id: '1', body: 'Check the input\nincluding empty input', commentId: 'note-1', resolved: false },
+          { id: '2', body: 'Done', resolved: true },
+        ])
+        .mockResolvedValueOnce([]);
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      const { bundleState, contextPath } = await orchestrator.prepare('!42', 'group/project');
+      const tasksPath = path.join(tmpDir, '.revpack', 'tasks.md');
+      expect(mockProvider.listTasks).toHaveBeenCalledWith(targetRef);
+      expect(bundleState.paths.tasks).toBe('.revpack/tasks.md');
+      expect(await fs.readFile(contextPath, 'utf8')).toContain('Read `.revpack/tasks.md`');
+      const tasks = await fs.readFile(tasksPath, 'utf8');
+      expect(tasks).toContain('- [ ] Task #1 (T-001, comment #note-1) — Check the input\n  including empty input');
+      expect(tasks).toContain('- [x] Task #2 — Done');
+      expect(await fs.readFile(path.join(tmpDir, '.revpack', 'description.md'), 'utf8')).toBe('Test');
+
+      const refresh = await orchestrator.prepare('!42', 'group/project');
+      expect(refresh.bundleState.paths.tasks).toBeUndefined();
+      expect(await fs.readFile(contextPath, 'utf8')).not.toContain('tasks.md');
+      await expect(fs.stat(tasksPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('discards stale task context and reports an unavailable task list without blocking prepare', async () => {
+      mockProvider.listTasks = vi.fn().mockRejectedValue(new Error('provider unavailable'));
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      const onProgress = vi.fn();
+      const tasksPath = path.join(tmpDir, '.revpack', 'tasks.md');
+      await fs.mkdir(path.dirname(tasksPath), { recursive: true });
+      await fs.writeFile(tasksPath, 'stale');
+      const { contextPath, bundleState } = await orchestrator.prepare('!42', 'group/project', { onProgress });
+      expect(onProgress).toHaveBeenCalledWith(expect.stringContaining('Could not load review tasks'));
+      expect(await fs.readFile(contextPath, 'utf8')).toContain('Review tasks could not be loaded');
+      expect(bundleState.paths.tasks).toBeUndefined();
+      await expect(fs.stat(tasksPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
     it('wraps git log failures while listing review commits', async () => {
       listReviewCommitsSpy.mockRejectedValueOnce(new Error('fatal: bad revision aaa..bbb'));
       const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });

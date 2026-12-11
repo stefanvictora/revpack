@@ -748,6 +748,77 @@ describe('BitbucketCloudProvider review comments', () => {
     ]);
   });
 
+  it('keeps nested replies in API order across pages under their original thread', async () => {
+    const next = 'https://api.bitbucket.org/2.0/repositories/workspace/repo/pullrequests/42/comments?page=2';
+    installFetch((url) =>
+      url === next
+        ? jsonResponse({
+            values: [
+              comment({ id: 104, parent: { id: 102 } }),
+              comment({ id: 105, parent: { id: 100 } }),
+              comment({ id: 106, parent: { id: 104 } }),
+              comment({ id: 107, parent: { id: 108 } }),
+              comment({ id: 108, parent: { id: 107 } }),
+            ],
+          })
+        : jsonResponse({
+            values: [
+              comment({ id: 100, resolution: { id: 1 } }),
+              comment({ id: 101 }),
+              comment({ id: 102, parent: { id: 100 } }),
+              comment({ id: 103, parent: { id: 101 } }),
+            ],
+            next,
+          }),
+    );
+
+    const threads = await provider.listAllThreads(ref);
+    expect(threads.map((thread) => thread.comments.map(({ id }) => id))).toEqual([
+      ['100', '102', '104', '105', '106'],
+      ['101', '103'],
+    ]);
+    expect(threads[0].resolved).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains a visible follow-up through a deleted reply without exporting the deleted text', async () => {
+    installFetch(() =>
+      jsonResponse({
+        values: [
+          comment({ id: 100 }),
+          comment({ id: 101, parent: { id: 100 }, deleted: true }),
+          comment({ id: 102, parent: { id: 101 } }),
+        ],
+      }),
+    );
+
+    const [thread] = await provider.listAllThreads(ref);
+    expect(thread.comments.map(({ id }) => id)).toEqual(['100', '102']);
+  });
+
+  it('loads open and resolved tasks with optional comment references across pages', async () => {
+    const path = 'https://api.bitbucket.org/2.0/repositories/workspace/repo/pullrequests/42/tasks';
+    const next = `${path}?page=2`;
+    installFetch((url) => {
+      if (url === next) return jsonResponse({ values: [{ id: 12, state: 'RESOLVED', content: { raw: 'Done' } }] });
+      expect(url).toBe(`${path}?pagelen=100`);
+      return jsonResponse({
+        values: [{ id: 11, state: 'UNRESOLVED', content: { raw: 'Check **this**' }, comment: { id: 104 } }],
+        next,
+      });
+    });
+
+    await expect(provider.listTasks(ref)).resolves.toEqual([
+      { id: '11', body: 'Check **this**', resolved: false, commentId: '104' },
+      { id: '12', body: 'Done', resolved: true },
+    ]);
+  });
+
+  it('keeps task status when Bitbucket omits optional details', async () => {
+    installFetch(() => jsonResponse({ values: [{ state: 'UNRESOLVED', comment: { type: 'pullrequest_comment' } }] }));
+    await expect(provider.listTasks(ref)).resolves.toEqual([{ body: '', resolved: false }]);
+  });
+
   it('excludes deleted comments and orphan replies', async () => {
     installFetch(() =>
       jsonResponse({

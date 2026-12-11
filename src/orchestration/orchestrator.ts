@@ -122,7 +122,13 @@ export class ReviewOrchestrator {
       }
     }
 
-    const [target, rawThreads, versions] = await this.loadReviewSnapshot(targetRef);
+    const [[target, rawThreads, versions], tasks] = await Promise.all([
+      this.loadReviewSnapshot(targetRef),
+      this.provider.listTasks?.(targetRef).catch(() => {
+        progress?.('Could not load review tasks. Continuing without task context.');
+        return null;
+      }),
+    ]);
 
     // ─── Fetch remote checkpoint from MR/PR description body ──
     let remoteCheckpoint: RemoteCheckpoint | null = null;
@@ -236,6 +242,7 @@ export class ReviewOrchestrator {
       latestPatchContent,
       resolvedThreads,
       commits,
+      tasks: tasks ?? [],
     });
 
     // Compute prepare summary — compare against remote checkpoint
@@ -334,13 +341,15 @@ export class ReviewOrchestrator {
       }
     }
 
+    const contextFiles = { hasCommitList: commits.length > 0, hasTaskList: Boolean(tasks?.length) };
     // Write CONTEXT.md
     const contextPath = await this.workspace.writeContext(target, activeThreads, bundleDiffs, threadIndex, {
       prepareSummary,
       publishedActions: previousActions,
       changedThreadIds,
       allThreads,
-      hasCommitList: commits.length > 0,
+      ...contextFiles,
+      tasksUnavailable: tasks === null,
     });
 
     // Build and save bundle.json
@@ -354,7 +363,7 @@ export class ReviewOrchestrator {
       previousActions,
       previousOutputs,
       allThreads,
-      { hasCommitList: commits.length > 0 },
+      contextFiles,
     );
     await this.workspace.saveBundleState(bundleState);
 

@@ -137,6 +137,10 @@ The MR/PR description is available at `.revpack/description.md`. Revpack strips 
 
 Treat it as context only. Verify behavior against the diff and source code.
 
+{{#if tasksUnavailable}}
+Review tasks could not be loaded for this run. Check the provider for outstanding tasks.
+
+{{/if}}
 {{#if hasCommitList}}
 ## Commit Messages
 
@@ -154,6 +158,9 @@ Treat commit messages as intent context only. They may explain why the change wa
 | `.revpack/instructions/` | Detailed task-specific instruction files |
 | `.revpack/bundle.json` | Machine-readable bundle metadata and local state |
 | `.revpack/description.md` | MR/PR description with revpack's generated sections removed |
+{{#if hasTaskList}}
+| `.revpack/tasks.md` | Open and completed review tasks with related thread IDs when available |
+{{/if}}
 {{#if hasCommitList}}
 | `.revpack/commits.md` | Commit messages for the reviewed non-merge commits; intent context only |
 {{/if}}

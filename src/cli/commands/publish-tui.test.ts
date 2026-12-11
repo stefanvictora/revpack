@@ -265,10 +265,52 @@ describe('guided publish TUI', () => {
     expect(selection).toEqual({
       findingIndexes: [4, 9],
       replyIndexes: [3],
+      resolveReplyIndexes: [3],
       summary: true,
       note: true,
       checkpoint: true,
     });
+  });
+
+  it('toggles resolution by original reply index without editing or selecting deferred drafts', async () => {
+    const model = guidedModel({
+      findings: [],
+      replies: [
+        { index: 4, value: { threadId: 'T-010', body: 'Later', resolve: false } },
+        { index: 6, value: { threadId: 'T-002', body: 'First', resolve: true } },
+        { index: 9, value: { threadId: 'T-012', body: 'Deferred', resolve: true } },
+      ],
+    });
+    const terminal = new FakeTerminal([
+      'toggle-resolve',
+      'down',
+      'toggle-resolve',
+      'down',
+      'space',
+      'enter',
+      'escape',
+      'enter',
+      'enter',
+    ]);
+
+    const selection = await runGuidedPublish(model, terminal);
+
+    expect(terminal.frames[0]).toContain('r toggle resolution');
+    expect(terminal.frames[1]).toContain('Reply T-002 · reply only');
+    expect(terminal.frames[3]).toContain('Reply T-010 · resolves thread');
+    expect(terminal.frames.at(-1)).toContain('Resolve after replying: 1 of 2');
+    expect(selection?.replyIndexes).toEqual([6, 4]);
+    expect(selection?.resolveReplyIndexes).toEqual([4]);
+    expect(model.replies.map(({ value }) => value.resolve)).toEqual([false, true, true]);
+  });
+
+  it('keeps r as text in the editor and keeps the resolution toggle local to the session', async () => {
+    const model = guidedModel({ findings: [] });
+    const terminal = new FakeTerminal(['toggle-resolve', 'edit', 'toggle-resolve', 'save', 'escape']);
+    await expect(runGuidedPublish(model, terminal)).resolves.toBeNull();
+    expect(model.saveBody).toHaveBeenCalledWith('reply', 3, 'The complete draft reply.r');
+    expect(model.replies[0].value.resolve).toBe(true);
+    expect(terminal.frames.at(-1)).toContain('Reply T-001 · reply only');
   });
 
   it('keeps empty categories visible and disabled', async () => {
@@ -302,6 +344,7 @@ describe('guided publish TUI', () => {
     expect(selection).toEqual({
       findingIndexes: [9],
       replyIndexes: [3],
+      resolveReplyIndexes: [3],
       summary: true,
       note: true,
       checkpoint: false,
@@ -1486,6 +1529,7 @@ describe('guided publish TUI', () => {
     ['named space', undefined, { name: 'space' }, 'space'],
     ['literal space', ' ', undefined, 'space'],
     ['group shortcut', 'a', undefined, 'toggle-group'],
+    ['resolution shortcut', 'r', { name: 'r' }, 'toggle-resolve'],
     ['plain c', 'c', { name: 'c' }, { kind: 'text', text: 'c' }],
     ['save shortcut', '\u0013', { name: 's', ctrl: true }, 'save'],
     ['edit shortcut', 'e', { name: 'e' }, 'edit'],

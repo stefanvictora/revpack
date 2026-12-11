@@ -86,6 +86,13 @@ export interface ReviewDiff {
   deletedFile: boolean;
 }
 
+export interface ReviewTask {
+  id?: string;
+  body: string;
+  resolved: boolean;
+  commentId?: string;
+}
+
 export interface ReviewCommit {
   sha: string;
   shortSha: string;
@@ -226,6 +233,8 @@ export interface ReplyDraft {
 /** Stable item-level selection returned by Guided Publish. */
 export interface PublishSelection {
   replyIndexes: number[];
+  /** Omitted by non-interactive callers to use each draft's resolution intent. */
+  resolveReplyIndexes?: number[];
   findingIndexes: number[];
   summary: boolean;
   note: boolean;
@@ -368,6 +377,7 @@ export interface BundlePaths {
   instructionsDir: string;
   description: string;
   commits?: string;
+  tasks?: string;
   latestPatch: string;
   incrementalPatch: string | null;
   filesJson: string;
