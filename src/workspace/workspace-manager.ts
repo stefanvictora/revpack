@@ -37,9 +37,7 @@ import {
 import { sanitizeDescriptionForAgent } from './checkpoint.js';
 
 /**
- * Map from thread SHA → stable T-NNN short ID.
- * Derived from position in the provider's all-threads list
- * (which is ordered by creation date and never reorders).
+ * Map from provider thread ID to stable T-NNN short ID, including reserved IDs.
  */
 export type ThreadIndex = Map<string, string>;
 
@@ -233,13 +231,28 @@ export class WorkspaceManager {
   // ─── Bundle creation ────────────────────────────────────
 
   /**
-   * Build a ThreadIndex from the provider's full thread list.
-   * Position in the list determines the T-NNN ID (1-based).
+   * Assign new numbers in provider order without recycling any previous binding.
    */
-  static buildThreadIndex(allThreads: ReviewThread[]): ThreadIndex {
+  static buildThreadIndex(allThreads: ReviewThread[], previous?: BundleState['threads']): ThreadIndex {
     const index: ThreadIndex = new Map();
-    for (let i = 0; i < allThreads.length; i++) {
-      index.set(allThreads[i].threadId, `T-${String(i + 1).padStart(3, '0')}`);
+    const assigned = new Set<string>();
+    let last = 0;
+    for (const { shortId, providerThreadId } of [...(previous?.items ?? []), ...(previous?.retired ?? [])]) {
+      const number = Number(shortId.slice(2));
+      if (
+        !/^T-\d{3,}$/.test(shortId) ||
+        !Number.isSafeInteger(number) ||
+        assigned.has(shortId) ||
+        index.has(providerThreadId)
+      ) {
+        throw new WorkspaceError('Cannot refresh a bundle with invalid or duplicate thread IDs.');
+      }
+      assigned.add(shortId);
+      index.set(providerThreadId, shortId);
+      last = Math.max(last, number);
+    }
+    for (const { threadId } of allThreads) {
+      if (!index.has(threadId)) index.set(threadId, `T-${String(++last).padStart(3, '0')}`);
     }
     return index;
   }
@@ -355,6 +368,10 @@ export class WorkspaceManager {
         };
       });
 
+    const currentIds = new Set(threadItems.map((item) => item.providerThreadId));
+    const retired = [...threadIndex]
+      .filter(([id]) => !currentIds.has(id))
+      .map(([providerThreadId, shortId]) => ({ providerThreadId, shortId }));
     return {
       schemaVersion: 3,
       preparedAt: new Date().toISOString(),
@@ -383,6 +400,7 @@ export class WorkspaceManager {
         digestVersion: DIGEST_VERSION,
         digest: prepareSummary.current.threadsDigest,
         items: threadItems,
+        ...(retired.length ? { retired } : {}),
       },
       outputs: {
         summary: previousOutputs?.summary ?? { path: '.revpack/outputs/summary.md' },
@@ -476,6 +494,16 @@ export class WorkspaceManager {
       await fs.rm(this.baseDir, { recursive: true, force: true });
     } catch {
       // May not exist
+    }
+  }
+
+  async hasPendingReplies(): Promise<boolean> {
+    try {
+      const entries: unknown = JSON.parse(await this.readOutput('replies.json'));
+      return !Array.isArray(entries) || entries.length > 0;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw new WorkspaceError('Cannot switch review targets because replies.json could not be read.');
     }
   }
 

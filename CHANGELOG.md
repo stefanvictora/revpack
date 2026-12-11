@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Refreshing a bundle keeps thread numbers bound to their original discussions when threads disappear or change order. Prepare prevents pending replies from moving to a different review target.
 - Bitbucket Cloud threads now include replies to replies in chronological order.
 - Updated runtime dependencies to address published security advisories in Handlebars, Undici, and Zod. Removed the unused configuration dependency that pulled fast-uri into production installs.
 - Prepared review bundles now identify Bitbucket Cloud pull requests correctly in the agent context.

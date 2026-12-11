@@ -2902,6 +2902,33 @@ describe('ReviewOrchestrator', () => {
   // ─── Prune stale replies ───────────────────────────────
 
   describe('prune stale replies on refresh', () => {
+    it('never reassigns a pending draft after deletion, reordering or a later addition', async () => {
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      const second = { ...mockThread, threadId: 'second' };
+      const third = { ...mockThread, threadId: 'third' };
+      const fourth = { ...mockThread, threadId: 'fourth' };
+      const list = vi.mocked(mockProvider.listAllThreads);
+      list.mockResolvedValueOnce([mockThread, second, third]);
+      await orchestrator.prepare('!42', 'group/project');
+      const drafts = ['T-001', 'T-002', 'T-003'].map((threadId) => ({ threadId, body: threadId, resolve: true }));
+      await orchestrator.workspace.writeOutput('replies.json', JSON.stringify(drafts));
+
+      list.mockResolvedValueOnce([second]);
+      await orchestrator.prepare('!42', 'group/project', { preservePendingOutputs: true });
+      expect(JSON.parse(await orchestrator.workspace.readOutput('replies.json'))).toEqual(drafts);
+      await expect(orchestrator.resolveThreadRef('T-001')).rejects.toThrow('Cannot resolve');
+      await expect(orchestrator.resolveThreadRef('T-002')).resolves.toBe('second');
+
+      list.mockResolvedValueOnce([fourth, { ...third, resolved: true }, second]);
+      const refresh = await orchestrator.prepare('!42', 'group/project');
+      expect(refresh.prunedReplies).toBe(1);
+      expect(JSON.parse(await orchestrator.workspace.readOutput('replies.json'))).toEqual(drafts.slice(1));
+      await expect(orchestrator.resolveThreadRef('T-003')).resolves.toBe('third');
+      await expect(orchestrator.resolveThreadRef('T-004')).resolves.toBe('fourth');
+      await orchestrator.publishReply(undefined, 'T-002', 'Fixed', { kind: 'publication' }, 'group/project');
+      expect(mockProvider.postReply).toHaveBeenCalledWith(targetRef, 'second', expect.stringContaining('Fixed'));
+    });
+
     it('calls pruneStaleReplies with active thread IDs on refresh', async () => {
       const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
       // First prepare creates the bundle
@@ -3066,6 +3093,17 @@ describe('ReviewOrchestrator', () => {
   // ─── target_changed mode ───────────────────────────────
 
   describe('target_changed mode', () => {
+    it('does not rebind pending replies to the same numeric target in another repository', async () => {
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      const { bundleState } = await orchestrator.prepare('!42', 'group/project');
+      const draft = JSON.stringify([{ threadId: 'T-001', body: 'Do not move', resolve: true }]);
+      await orchestrator.workspace.writeOutput('replies.json', draft);
+      vi.mocked(mockProvider.resolveTarget).mockReturnValue({ ...targetRef, repository: 'another/project' });
+      await expect(orchestrator.prepare('!42', 'another/project')).rejects.toThrow('Cannot switch review targets');
+      expect(await orchestrator.workspace.readOutput('replies.json')).toBe(draft);
+      expect(await orchestrator.workspace.loadBundleState()).toEqual(bundleState);
+    });
+
     it('sets mode to target_changed when target ID differs from bundle', async () => {
       const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
       // First prepare targets MR 42

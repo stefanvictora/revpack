@@ -45,6 +45,16 @@ export interface OrchestratorOptions {
   workingDir: string;
 }
 
+function matchesTarget(bundle: BundleState, ref: ReviewTargetRef): boolean {
+  const { target } = bundle;
+  return (
+    target.provider === ref.provider &&
+    target.repository === ref.repository &&
+    target.type === ref.targetType &&
+    target.id === ref.targetId
+  );
+}
+
 export type PrepareProgress = (message: string) => void;
 
 export interface PrepareOptions {
@@ -114,12 +124,11 @@ export class ReviewOrchestrator {
     let mode: PrepareSummary['mode'] = 'fresh';
     const previousBundle =
       !options?.fresh && existingBundle?.target.provider === this.provider.providerType ? existingBundle : null;
-    if (previousBundle) {
-      if (previousBundle.target.id !== targetRef.targetId) {
-        mode = 'target_changed';
-      } else {
-        mode = 'refresh';
-      }
+    if (previousBundle) mode = matchesTarget(previousBundle, targetRef) ? 'refresh' : 'target_changed';
+    if (existingBundle && !options?.fresh && mode !== 'refresh' && (await this.workspace.hasPendingReplies())) {
+      throw new Error(
+        'Cannot switch review targets with pending replies. Save or publish the current replies first, or use --discard-outputs to clear all drafts.',
+      );
     }
 
     const [[target, rawThreads, versions], tasks] = await Promise.all([
@@ -222,8 +231,10 @@ export class ReviewOrchestrator {
     const latestPatchContent = await this.generateReviewPatchFromGit(target, progress);
     const allThreads = await this.resolveThreadContexts(target, filterReviewThreads(rawThreads), latestPatchContent);
 
-    // Build position-based thread index
-    const threadIndex = WorkspaceManager.buildThreadIndex(allThreads);
+    const threadIndex = WorkspaceManager.buildThreadIndex(
+      allThreads,
+      mode === 'refresh' ? previousBundle?.threads : undefined,
+    );
 
     // Keep active threads in the normal worklist and resolved review threads as addressable context.
     const activeThreads = activeReviewThreads(allThreads);

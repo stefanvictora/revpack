@@ -323,6 +323,8 @@ export interface BundleThreads {
   digestVersion: number;
   digest: string | null;
   items: BundleThreadItem[];
+  /** Keep missing threads' numbers reserved while drafts may still refer to them. */
+  retired?: Pick<BundleThreadItem, 'shortId' | 'providerThreadId'>[];
 }
 
 export interface BundleThreadItem {
