@@ -99,7 +99,11 @@ revpack publish summary
 revpack publish note
 revpack publish checkpoint
 revpack publish summary --repo workspace/repo
+revpack publish findings --dry-run
+revpack publish replies T-001
 ```
+
+Explicit publish subcommands skip the interactive selection screen. `revpack publish all` sends all pending outputs. Use `revpack publish findings --dry-run` to preview line comments without posting, or `revpack publish replies T-001` to post a single draft reply. When publishing individual outputs, publish the checkpoint last so it records the resulting review state.
 
 After publishing, revpack refreshes the bundle by default so the new provider comments are reflected locally.
 This publish-triggered refresh preserves other pending output files; run `revpack prepare` explicitly when you want stale replies pruned against the latest thread state. Replies to resolved threads are preserved as long as the provider still returns the thread.
@@ -110,15 +114,16 @@ New findings and replies include a `generation.model` value when the agent knows
 
 Bare `revpack publish` starts Guided Publish, a TTY-only preview-and-selection screen. Pending material starts selected, while empty categories remain visible but disabled. The controls are:
 
-- Up and Down move the highlight through groups and items.
-- Space toggles the highlighted item or every selectable item when a group header is highlighted.
+- Up and Down move between items. Use the mouse wheel over the list to change the selection focus or over the preview to scroll its contents.
+- Space toggles the highlighted item. Section headings are informational.
 - `a` toggles every selectable item in the focused group.
+- `e` opens the Markdown editor for a finding or reply. Enter inserts a line break. Ctrl+S saves to the local draft and returns to the preview. Escape asks before discarding unsaved changes. Saved edits keep their attribution and survive cancelling the publish session.
 - `r` on an open thread toggles whether to resolve it after posting. The preview shows `reply only` or `resolves thread`. Use `reply only` to leave the decision to the author. The choice lasts until you publish, cancel or refresh. Already resolved threads accept replies with resolution disabled.
 - Page Up and Page Down scroll the complete preview independently.
 - Enter continues to a confirmation showing what will publish and how many drafts will remain.
 - Escape cancels or returns from confirmation to selection; Ctrl+C cancels immediately.
 
-Findings and replies are individually selectable. Unselected findings and replies are deferred: they remain unchanged and in their original order in the output queues for a later publishing run. If pending material is deselected, Guided Publish turns off the checkpoint automatically and does not turn it back on during that run. You can explicitly select it again after reviewing the warning that it will record a checkpoint while drafts remain.
+Unselected findings and replies stay in their original order in the output queues, including any edits you saved. Deselecting pending material turns off the checkpoint for this run. You can explicitly select it again after reviewing the warning that it will record a checkpoint while drafts remain.
 
 Guided Publish checks the review-target head before selection and after confirmation. If you selected replies, it also fetches the latest threads and compares only those discussions with the bundle before publishing anything. New or edited comments, resolution changes and missing threads trigger a refresh or cancel prompt even when the head is unchanged. Refresh preserves pending drafts and rebuilds the selection screen. Replies to missing threads stay deferred and the checkpoint starts deselected. If the check or refresh fails, nothing is published.
 
@@ -136,7 +141,7 @@ Deletes the local `.revpack/` directory.
 revpack clean
 ```
 
-The bundle is disposable local state. Run `prepare` again to recreate it.
+This removes unpublished drafts and all local review state in `.revpack/local/`, including local comments and checkpoints. Run `prepare` again to rebuild the bundle from Git and any remote review data. Remote comments and checkpoints are unaffected.
 
 ## `setup`
 
@@ -174,7 +179,19 @@ Generated harness directories:
 
 ## `auth`
 
-Sets up and checks provider authentication. `auth setup` creates or updates a provider profile with settings such as the provider type, host URL, and token environment variable name. It does not store your provider token directly.
+Run `revpack auth setup` from your repository so Revpack can suggest a provider and host from the Git remote. At the token prompt, enter the **name of the environment variable**. The profile stores that name and the provider settings. Keep the token itself out of the profile.
+
+Set the variables for your provider in the shell that will run Revpack. These are the defaults offered by setup.
+
+| Provider        | Token variable            | Additional variable       |
+| --------------- | ------------------------- | ------------------------- |
+| GitHub          | `REVPACK_GITHUB_TOKEN`    | —                         |
+| GitLab          | `REVPACK_GITLAB_TOKEN`    | —                         |
+| Bitbucket Cloud | `REVPACK_BITBUCKET_TOKEN` | `REVPACK_BITBUCKET_EMAIL` |
+
+For **Bitbucket Cloud**, choose **Create API token with scopes** in your Atlassian account and select the **Bitbucket** app. Include `read:user:bitbucket`, `read:repository:bitbucket`, and `read:pullrequest:bitbucket`. Add `write:pullrequest:bitbucket` to publish. If you see `401`, check the Bitbucket scopes and make sure `REVPACK_BITBUCKET_EMAIL` contains your Atlassian account email. Unscoped tokens and app passwords are rejected.
+
+Use `revpack auth doctor` to check the connection. For multiple accounts or hosts, see [profiles](#config).
 
 ```bash
 revpack auth setup
@@ -240,10 +257,7 @@ provider, url, tokenEnv, emailEnv, remotePatterns, caFile, tlsVerify, sshClone
 - `provider` is `gitlab`, `github`, or `bitbucket-cloud`.
 - `url` is the provider base URL. Bitbucket Cloud profiles must use `https://bitbucket.org`.
 - `tokenEnv` names the environment variable that contains the provider token.
-  For Bitbucket Cloud, this must be an Atlassian API token created with scopes for the Bitbucket app; unscoped API tokens and app passwords fail with `401`.
-- `emailEnv` names the environment variable that contains the Atlassian account email. It is required for Bitbucket Cloud Basic Auth together with the API token; it is not a Bitbucket username.
-
-`revpack auth setup` stores provider settings such as the provider type, host URL, and token environment variable name. It does not store your provider token directly.
+- `emailEnv` names the environment variable that contains the Atlassian account email for [Bitbucket Cloud authentication](#auth).
 
 Bitbucket Cloud support covers pull request review workflows on `bitbucket.org`. It does not include Bitbucket Server/Data Center, OAuth, workspace/project/repository access tokens, Pipelines, or commit status integrations.
 

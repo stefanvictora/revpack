@@ -6,235 +6,170 @@
 [![license](https://img.shields.io/npm/l/%40stefanvictora%2Frevpack.svg)](https://www.npmjs.com/package/@stefanvictora/revpack)
 [![node](https://img.shields.io/node/v/%40stefanvictora%2Frevpack.svg)](https://www.npmjs.com/package/@stefanvictora/revpack)
 
-**Local AI review bundles for GitHub, GitLab, Bitbucket Cloud, and local branches — with humans in control of what gets published.**
+**Bring your own coding agent to pull request reviews.**
 
-`revpack` turns a GitHub PR, GitLab MR, Bitbucket Cloud PR, or local branch range into a local review bundle for coding agents. The bundle contains the diff, commit messages, unresolved review discussions, previous review state, and valid line-comment positions.
+Revpack is a CLI that gives your coding agent the diff, existing review discussions, and changes since your last review. Review someone else's code or work through feedback on your own PR. Preview and edit the drafts in your terminal, then choose which comments and replies to publish.
 
-Your agent can perform a formal review or use the bundle as context for another task, such as discussing or fixing existing review threads. Formal reviews write proposed findings, replies, summaries, and review notes. Nothing is posted to the provider until you publish it.
+Works with **GitHub, GitLab, Bitbucket Cloud, and local Git branches**.
 
-```text
-prepare review context → run your agent → inspect pending output → publish intentionally
-```
+![Guided Publish demo showing a reviewer deferring a finding, editing a reply, and choosing to leave the thread open](docs/assets/guided-publish.gif)
 
-Use `revpack` when you want AI-assisted review that is conversation-aware, agent-neutral, and human-controlled.
+_Guided Publish with sample data. The demo shows the current `main` branch, which may include features awaiting release._
 
 ## Quick start
 
-Install the CLI:
+You'll need Git, Node.js 22.13.0 or later, and a coding agent that can read and write files in your repository.
 
 ```bash
 npm install -g @stefanvictora/revpack
 ```
 
-Open the repository you want to review, then set up provider authentication:
+Start with a [local branch](#try-it-locally) or a [pull request](#review-a-pull-request-or-merge-request), then [run your agent](#run-your-agent).
+
+### Try it locally
+
+On a feature branch with commits ahead of `main`, run this from the repository root. Replace `main` with your base branch if needed.
 
 ```bash
-revpack auth setup
-export REVPACK_GITHUB_TOKEN=ghp_xxxxxxxxxxxx
-# or
-export REVPACK_GITLAB_TOKEN=glpat-xxxxxxxxxxxx
-# or
-export REVPACK_BITBUCKET_EMAIL=you@example.com
-export REVPACK_BITBUCKET_TOKEN=ATATTxxxxxxxxxxxx
+revpack prepare --local main
+```
+
+This includes committed changes only. You can try the entire workflow without a provider account. Publishing in local mode writes to `.revpack/local/` and leaves your remote untouched.
+
+### Review a pull request or merge request
+
+Run `revpack auth setup` once from your repository. At the token prompt, enter the **variable name**. Set the [environment variables for your provider](docs/commands.md#auth) in your shell and check the connection.
+
+```bash
 revpack auth doctor
 ```
 
-For Bitbucket Cloud, create an Atlassian API token via **Create API token with scopes** and select the **Bitbucket** app, with at least `read:user:bitbucket`, `read:repository:bitbucket`, `read:pullrequest:bitbucket`, and `write:pullrequest:bitbucket` (needed to publish). Unscoped Atlassian API tokens (even if they work for Jira) and Bitbucket app passwords are rejected with `401`. Pair the token with your Atlassian account email, not your Bitbucket username.
+Once the connection check passes, choose the command that fits your checkout.
 
-`auth setup` stores provider settings such as the provider type, host URL, and token environment variable name. It does not store your provider token directly.
+- **Already on the source branch?** Run `revpack prepare` to find its open PR or MR.
+- **Reviewing another branch?** Run `revpack checkout <url>` to switch branches and prepare in one step. See [example URLs](#providers-and-agents).
 
-Add review guidance and instructions for your agent:
+With an existing bundle, `revpack prepare` refreshes its current target. To switch from local mode to a remote review, save any pending drafts outside `.revpack/outputs/` and use `revpack checkout <url>`.
 
-```bash
-# Pick one:
-revpack setup --agent claude
-revpack setup --agent codex
-revpack setup --agent cursor
-revpack setup --agent copilot
-```
+### Run your agent
 
-This creates `REVIEW.md` when missing and writes project-level instruction files, such as an agent command, skill, or prompt. It does not install or run the agent.
-
-Use `--dry-run` to preview generated files before writing them.
-
-Rerunning setup refreshes unmodified generated adapters. Customized adapters are preserved with a command hint; use `--force` when you intentionally want to replace them. Setup never replaces `REVIEW.md`.
-
-Prepare, use the context, review, inspect, and publish:
-
-```bash
-revpack prepare
-# Perform a formal review:
-# Claude, Copilot, or Cursor: /revpack-review
-# Codex: $revpack-review
-# Or ask any agent to perform a revpack review.
-#
-# Use the bundle for another task:
-# Claude, Copilot, or Cursor: /revpack-context
-# Codex: $revpack-context
-# For example: "Fix the active review threads."
-revpack status
-revpack publish
-```
-
-## How it works
-
-`revpack prepare` creates or refreshes `.revpack/` for the current PR/MR or local branch range.
-
-The bundle gives the agent the review context it needs:
-
-```text
-.revpack/
-  CONTEXT.md              # agent entry point
-  description.md          # PR/MR description
-  tasks.md                # Bitbucket Cloud tasks, when present
-  commits.md              # commit messages as intent context, when available
-  threads/                # active review discussions
-  resolved-threads/       # resolved review discussions kept as context
-  diffs/
-    latest.patch          # full diff
-    incremental.patch     # follow-up changes, when a checkpoint exists
-    files.json            # changed-file index and per-file artifact paths
-    patches/by-file/      # standard per-file diffs
-    anchor-maps/          # compact per-file positional anchors
-  schemas/                # read-only schema references for JSON outputs
-  outputs/
-    new-findings.json     # agent-created new line comments, when needed
-    replies.json          # agent-created replies to existing threads, when needed
-    summary.md            # agent-created PR/MR summary
-    note.md               # agent-created optional review note, when needed
-```
-
-The bundle is local and disposable. Use `revpack clean` to remove it, then run `revpack prepare` to recreate it. Published checkpoints are stored with the PR/MR, so cleaning the local bundle does not reset incremental review history.
-
-`CONTEXT.md` explains two task paths. A formal revpack review follows the generated Review Contract and writes draft material only to `.revpack/outputs/`. Bundle context use instead follows the developer's task and repository instructions, so the agent may discuss threads, edit source or documentation, and run appropriate verification. Fixing or addressing active threads also drafts useful replies in `.revpack/outputs/replies.json`. Missing conditional draft files mean there is nothing pending for that output.
-
-In a code review, the agent compares the intended outcome with existing behavior and traces higher-risk changes through affected callers, documentation, and tests. When the evidence leaves a product or design decision open and the answer matters for merge, the agent can ask the author in a Review Note.
-
-## Publishing
-
-You decide what goes back to the provider.
-
-Agent-authored findings and replies carry per-item model attribution when the agent can report its exact runtime model. Revpack appends `AI-generated via revpack · Model: …` during publishing, falls back to a generic AI attribution when model metadata is unavailable, and shows the result in Guided Publish. Review notes retain the generic AI footer. A reply supplied directly with `revpack publish replies <thread> --body <text>` is labeled `Published via revpack` instead of being presented as AI-generated.
-
-Run bare `revpack publish` in an interactive terminal to open Guided Publish. It shows every category in a keyboard-navigable list and a complete preview of the highlighted item before anything is published. Findings and replies can be selected individually.
-
-- Use Up and Down to navigate.
-- Press `r` on a reply to switch between replying only and resolving the thread after posting. This choice applies to the current run. The saved draft keeps its original setting.
-- Press `e` on a finding or reply to edit its Markdown alongside the code or thread context. Enter inserts a new line. Ctrl+S saves the local draft and returns to the preview. Esc leaves the editor and asks before discarding changes. Selection and attribution are preserved, and saved edits survive cancelling Publish.
-- Press Space to toggle an item or group header, or `a` to toggle every selectable item in the focused group.
-- Use Page Up and Page Down to scroll the preview.
-- Press Enter to review a confirmation of what will publish and what will remain, or Escape to cancel or return to the selection screen.
-
-Pending material starts selected. If you leave out a finding or reply, it remains unchanged as a deferred draft for a later run. Deselecting pending material also turns off the checkpoint; you can explicitly re-enable it after reviewing a warning that drafts will remain.
-
-Guided Publish checks the target head and rechecks selected threads before publishing. If a discussion changes or disappears, you can refresh the bundle and review your selection again, or cancel. Refresh keeps thread numbers stable and preserves pending drafts. Replies to missing threads stay deferred. You can still reply to resolved threads without resolving them again.
-
-Bare `revpack publish` requires interactive input and output terminals. On Windows, Guided Publish refuses to start
-inside JetBrains terminals because their terminal emulator can terminate the PowerShell session when the TUI closes;
-run it in Windows Terminal instead. The
-[investigation record](docs/troubleshooting/jetbrains-windows-guided-publish.md) preserves the reproduction and
-removal criteria. Explicit publish subcommands remain available in JetBrains terminals. Use the explicit commands
-below in scripts, CI, and other non-interactive environments.
-
-| Output                       | Command                      |
-| ---------------------------- | ---------------------------- |
-| Guided preview and selection | `revpack publish`            |
-| All pending outputs          | `revpack publish all`        |
-| New line comments            | `revpack publish findings`   |
-| Replies to existing threads  | `revpack publish replies`    |
-| PR/MR summary                | `revpack publish summary`    |
-| Review note                  | `revpack publish note`       |
-| Review checkpoint            | `revpack publish checkpoint` |
-
-Useful variants:
-
-```bash
-revpack publish findings --dry-run
-revpack publish replies T-001
-```
-
-> [!IMPORTANT]
-> When publishing selected outputs, publish `checkpoint` last. It records the reviewed PR/MR state used for future incremental reviews.
-
-## When revpack fits
-
-`revpack` is useful when the agent should review more than a patch.
-
-It helps when you want to:
-
-- include unresolved PR/MR discussions in the agent run
-- use PR/MR changes and discussions as context without starting a formal code review
-- avoid repeating already-raised feedback
-- draft replies to reviewer or author questions
-- focus follow-up reviews on what changed since the last checkpoint
-- inspect AI-generated output before it reaches the PR/MR
-- use your preferred agent instead of a fixed review bot
-
-You may not need `revpack` for quick local changes, reviews where the PR/MR discussion does not matter, or teams that prefer fully automatic bot comments.
-
-`revpack` does not replace CI or human review judgment. It prepares the review context; your agent reviews it; you decide what gets published.
-
-## Common workflows
-
-### Refresh after follow-up commits
-
-```bash
-revpack prepare
-```
-
-If a checkpoint exists, `revpack` includes the latest code and thread changes since that checkpoint so the agent can focus its follow-up review.
-
-### Review a local branch before opening a PR/MR
-
-```bash
-revpack prepare --local
-revpack prepare --local main
-revpack prepare --local main...HEAD
-```
-
-Local mode reviews committed branch changes against an inferred or explicit base branch. Uncommitted working-tree changes are not included.
-
-### Review a PR/MR that is not checked out
-
-```bash
-revpack checkout https://gitlab.example.com/group/project/-/merge_requests/42
-revpack checkout !42 --repo group/project --profile myGitlab
-revpack checkout 58 --repo user/project --profile myGithub
-```
-
-Inside a repository, `checkout` fetches and switches to the review branch. Outside a repository, it creates a shallow clone. In both cases, it prepares the bundle after checkout.
-
-### Use an unsupported agent
-
-After `revpack prepare`, ask the agent:
+Open your coding agent in the same repository and give it this prompt.
 
 ```text
 Perform a revpack review. Start at `.revpack/CONTEXT.md`.
 ```
 
-Or use the bundle for another task:
+When your agent finishes, return to your terminal.
 
-```text
-Use `.revpack/CONTEXT.md` as context and fix the active review threads.
+```bash
+revpack status
+revpack publish
 ```
 
-For repeated use, add project-level instructions for your agent with `revpack setup agent <target>`.
+`status` shows what's pending. `publish` opens an interactive preview and asks for confirmation before posting. Press Escape to cancel.
 
-## Reference
+## Common workflows
 
-- [Command reference](docs/commands.md)
-- [Architecture](docs/architecture.md)
+|                         | Review someone else's PR                                  | Address feedback on your PR                             |
+| ----------------------- | --------------------------------------------------------- | ------------------------------------------------------- |
+| Goal                    | Find issues and check existing discussions for duplicates | Verify concerns, implement fixes and draft replies      |
+| Agent task              | Formal review                                             | Use the bundle as context                               |
+| Files the agent changes | Drafts in `.revpack/outputs/`                             | Source, tests, documentation and reply drafts as needed |
+| You can publish         | Line comments, replies, a summary or a review note        | Replies, optionally resolving each thread               |
+
+For help with feedback, try one of these prompts after preparing the bundle.
+
+- “Read `.revpack/CONTEXT.md`. Which review comments still apply after the latest commit?”
+- “Use the Revpack bundle to challenge the suggestion in T-003. Would it change the public API?”
+- “Use `.revpack/CONTEXT.md` as context. Fix the active review threads, run the relevant tests and draft replies.”
+
+**Reviewing a follow-up?** A checkpoint records the code and discussions you've reviewed. After new commits arrive, update your checkout, run `revpack prepare` again and ask your agent for another review. It can focus on changes since that checkpoint.
+
+## Providers and agents
+
+`revpack checkout` accepts review URLs from all three providers. It requires a clean working tree inside a repository and creates a shallow clone when run outside one.
+
+| Provider        | Example                                                                         |
+| --------------- | ------------------------------------------------------------------------------- |
+| GitHub          | `revpack checkout https://github.com/owner/repo/pull/58`                        |
+| GitLab          | `revpack checkout https://gitlab.example.com/group/project/-/merge_requests/42` |
+| Bitbucket Cloud | `revpack checkout https://bitbucket.org/workspace/repo/pull-requests/42`        |
+
+For repeat use, install the shortcuts for your agent once per project. Setup also creates `REVIEW.md` for your team's review guidance if it's missing.
+
+| Agent          | Setup                           | Review            | Use as context     |
+| -------------- | ------------------------------- | ----------------- | ------------------ |
+| Claude Code    | `revpack setup --agent claude`  | `/revpack-review` | `/revpack-context` |
+| Codex          | `revpack setup --agent codex`   | `$revpack-review` | `$revpack-context` |
+| Cursor         | `revpack setup --agent cursor`  | `/revpack-review` | `/revpack-context` |
+| GitHub Copilot | `revpack setup --agent copilot` | `/revpack-review` | `/revpack-context` |
+
+Add `--dry-run` to preview the files. Other agents can use the [prompt above](#run-your-agent) directly.
+
+## How it works
+
+Revpack writes a local review bundle in `.revpack/`. The agent reads the discussions, checks the diff against the source, and uses line mappings to place comments on valid diff lines.
+
+<details>
+<summary>Explore the review bundle</summary>
+
+```text
+.revpack/
+  CONTEXT.md              # Start here
+  description.md          # PR or MR description
+  tasks.md                # Bitbucket Cloud tasks, when present
+  commits.md              # Commit messages, when available
+  threads/                # Active discussions
+  resolved-threads/       # Resolved discussions for reference
+  diffs/
+    latest.patch          # Full diff
+    incremental.patch     # Changes since the checkpoint, when available
+    files.json            # Changed files and paths to their diffs
+    patches/by-file/      # Per-file diffs
+    anchor-maps/          # Valid line-comment positions
+  schemas/                # Output formats for the agent
+  outputs/                # Drafts appear as needed
+    new-findings.json
+    replies.json
+    summary.md
+    note.md
+```
+
+</details>
+
+> [!WARNING]
+> `revpack clean` deletes the entire bundle, including unpublished drafts and local review history. Comments and checkpoints already published to a remote PR or MR remain there.
+
+## Publishing
+
+In `revpack publish`, use ↑ and ↓ or the mouse wheel to browse. Available items start selected. Press **Space** to defer an item or **a** to toggle a section.
+
+- **e** edits a finding or reply. **Ctrl+S** saves the draft locally, even if you later cancel publishing.
+- **r** switches between replying only and resolving the thread after posting. Choose `reply only` to leave the decision to the author. This choice lasts until you publish, cancel or refresh.
+- **Enter** shows the final selection. Press it again to publish, or **Esc** to go back.
+
+Guided Publish checks for new commits and changes to selected discussions before posting. If anything changed, you can refresh and review your choices again.
+
+On Windows, Guided Publish is disabled in [JetBrains terminals](docs/troubleshooting/jetbrains-windows-guided-publish.md). Use Windows Terminal instead. For scripts and CI, use the [explicit publish commands](docs/commands.md#publish). Publish the checkpoint last.
+
+## Documentation
+
+[Authentication](docs/commands.md#auth) · [Agent setup](docs/commands.md#setup) · [Command reference](docs/commands.md) · [Architecture](docs/architecture.md)
 
 ## Development
 
 ```bash
-npm install
-npm run dev -- prepare !42
+npm ci
+npm run dev -- --help
+npm run typecheck
 npm test
-npm lint:fix
-npm format
+npm run lint
+npm run format:check
+npm run build
 ```
 
-## Status
+Use `npm run lint:fix` and `npm run format` to apply fixes.
 
-`revpack` is early but usable for local AI-assisted PR/MR reviews. Expect CLI details and bundle internals to evolve while the provider workflows stabilize.
+## License
+
+[MIT](LICENSE)
