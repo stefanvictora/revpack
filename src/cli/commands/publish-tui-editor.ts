@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import stringWidth from 'string-width';
 import { sanitizeTerminalText, wrapText } from '../terminal-text.js';
 import type { PublishTerminal, PublishTerminalInput, PublishTerminalKey } from './publish-tui.js';
@@ -104,8 +105,10 @@ export async function editDraftBody(
       width,
     );
     const message = error ? wrapText(error, width).slice(0, Math.max(1, Math.floor(height / 4))) : [];
-    const header = context(width).slice(0, Math.max(1, Math.floor((height - footer.length - message.length - 2) / 2)));
-    const visible = Math.max(1, height - header.length - message.length - footer.length - 1);
+    const available = height - footer.length - message.length - 1;
+    const header = context(width).slice(0, Math.max(0, Math.floor((available - 1) / 2)));
+    if (header.length && header.at(-1) !== '') header.push('');
+    const visible = Math.max(1, available - header.length);
     const start = Math.max(0, row - visible + 1);
     const body = rows
       .slice(start, start + visible)
@@ -114,7 +117,11 @@ export async function editDraftBody(
           .map((cell) => (cell.offset === draft.cursor ? '\u001b[7m' + cell.text + '\u001b[27m' : cell.text))
           .join(''),
       );
-    terminal.writeFrame([...header, 'Edit Markdown', ...body, ...message, ...footer].join('\n'));
+    const padding = Array<string>(visible - body.length).fill('');
+    const controls = footer.map((line) => (discarding ? chalk.yellow(line) : chalk.dim(line)));
+    terminal.writeFrame(
+      [...header, chalk.bold('Edit Markdown'), ...body, ...padding, ...message, ...controls].join('\n'),
+    );
     const key = await terminal.readKey();
     if (key === 'interrupt') return null;
     if (discarding) {

@@ -171,10 +171,67 @@ describe('guided publish TUI', () => {
     const selection = await runGuidedPublish(model, terminal);
     expect(model.saveBody).toHaveBeenCalledWith('finding', 4, 'The complete finding body\n*Changed*');
     expect(selection?.findingIndexes).toEqual([9]);
-    const editor = terminal.frames.find((frame) => frame.includes('Edit Markdown'));
+    const editor = stripVTControlCharacters(terminal.frames.find((frame) => frame.includes('Edit Markdown'))!);
     expect(editor).toContain('replacement();');
-    expect(editor).toContain('Ctrl+S save');
+    expect(editor).toContain('after();\n\nEdit Markdown\nThe complete finding body.');
+    expect(editor.split('\n')).toHaveLength(terminal.dimensions().rows);
+    expect(editor.split('\n').at(-1)).toContain('Ctrl+S save');
     expect(terminal.frames.at(-2)).toContain('Changed');
+  });
+
+  it('separates the quote from the draft and keeps the cursor and controls visible after resizing', async () => {
+    const model = guidedModel({
+      findings: [],
+      replyContexts: new Map([
+        [
+          3,
+          {
+            provider: 'gitlab',
+            targetRef: { provider: 'gitlab', repository: 'group/repo', targetType: 'merge_request', targetId: '4' },
+            threadId: 'thread-1',
+            resolved: false,
+            resolvable: true,
+            comments: [
+              {
+                id: '1',
+                author: 'maya',
+                body: 'Does this cover empty input?',
+                origin: 'human',
+                system: false,
+                createdAt: '2026-01-01T00:00:00Z',
+                updatedAt: '2026-01-01T00:00:00Z',
+              },
+            ],
+          },
+        ],
+      ]),
+    });
+    const terminal = new FakeTerminal([
+      'edit',
+      'enter',
+      { kind: 'text', text: 'A second line with enough text to wrap.' },
+      { key: 'resize', size: { columns: 20, rows: 8 } },
+      'save',
+      'escape',
+    ]);
+    await runGuidedPublish(model, terminal);
+    const frames = terminal.frames.filter((frame) => frame.includes('Edit Markdown'));
+    expect(stripVTControlCharacters(frames[0])).toContain(
+      '> Does this cover empty input?\n\nEdit Markdown\nThe complete draft reply.',
+    );
+    for (const frame of frames.slice(0, -1)) {
+      expect(frame.split('\n')).toHaveLength(30);
+      expect(frame.split('\n').at(-1)).toContain('Ctrl+S save');
+    }
+    const compact = frames.at(-1)!;
+    expect(compact.split('\n')).toHaveLength(8);
+    expect(compact).toContain('\u001b[7m');
+    expect(stripVTControlCharacters(compact)).toMatch(/Esc\s+back$/);
+    expect(model.saveBody).toHaveBeenCalledWith(
+      'reply',
+      3,
+      'The complete draft reply.\nA second line with enough text to wrap.',
+    );
   });
 
   it('keeps resolution visible and confirms discard only for changed text', async () => {
