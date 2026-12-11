@@ -312,7 +312,7 @@ export interface GuidedPublishModel {
   provider: ProviderType;
   findings: ReadonlyArray<{ index: number; value: NewFinding }>;
   findingContexts: ReadonlyMap<number, string>;
-  replies: ReadonlyArray<{ index: number; value: ReplyDraft }>;
+  replies: ReadonlyArray<{ index: number; value: ReplyDraft; resolved?: boolean; missing?: boolean }>;
   replyContexts: ReadonlyMap<number, ReviewThread>;
   summary: { state: OutputState; content: string };
   note: { content: string };
@@ -350,10 +350,13 @@ function sanitizeGuidedPublishModel(model: GuidedPublishModel): GuidedPublishMod
       [...model.findingContexts].map(([index, context]) => [index, sanitizeTerminalText(context)]),
     ),
     replies: model.replies
-      .map(({ index, value }) => ({
+      .map(({ index, value, resolved = model.replyContexts.get(index)?.resolved, missing }) => ({
         index,
+        resolved,
+        missing,
         value: {
           ...value,
+          resolve: !resolved && !missing && value.resolve,
           threadId: sanitizeTerminalText(value.threadId),
           body: sanitizeTerminalText(value.body),
           generation: value.generation ? { model: sanitizeTerminalText(value.generation.model) } : undefined,
@@ -412,10 +415,10 @@ type FocusTarget =
 function initialSelection(model: GuidedPublishModel): SelectionState {
   return {
     findingIndexes: new Set(model.findings.map((finding) => finding.index)),
-    replyIndexes: new Set(model.replies.map((reply) => reply.index)),
+    replyIndexes: new Set(model.replies.filter((reply) => !reply.missing).map((reply) => reply.index)),
     summary: model.summary.state === 'pending' || model.summary.state === 'modified since publish',
     note: model.note.content.trim().length > 0,
-    checkpoint: model.checkpoint.state !== 'current',
+    checkpoint: model.checkpoint.state !== 'current' && !model.replies.some((reply) => reply.missing),
     checkpointExplicit: false,
   };
 }
@@ -616,8 +619,9 @@ function renderDraftContext(model: GuidedPublishModel, focus: DraftFocus, width:
       ...(context ? ['', ...wrapCodeContext(context, width)] : []),
     ];
   }
-  const reply = model.replies.find(({ index }) => index === focus.index)?.value;
-  if (!reply) return [];
+  const entry = model.replies.find(({ index }) => index === focus.index);
+  if (!entry) return [];
+  const reply = entry.value;
   const context = model.replyContexts.get(focus.index);
   const replyPositionLabel = context?.position ? formatDiffPositionLabel(context.position) : null;
   const contextPosition = context?.position
@@ -625,7 +629,11 @@ function renderDraftContext(model: GuidedPublishModel, focus: DraftFocus, width:
     : null;
   const originalComment = context?.comments[0];
   return [
-    ...boldWrapped(`Reply ${reply.threadId} · ${reply.resolve ? 'resolves thread' : 'reply only'}`, width),
+    ...boldWrapped(
+      `Reply ${reply.threadId} · ${entry.resolved ? 'already resolved · reply only' : reply.resolve ? 'resolves thread' : 'reply only'}`,
+      width,
+    ),
+    ...(entry.missing ? warningWrapped('Thread missing from bundle. This reply will stay in drafts.', width) : []),
     ...(contextPosition ? dimWrapped(contextPosition, width) : []),
     '',
     ...(originalComment
@@ -996,11 +1004,12 @@ function toggleGroup(model: GuidedPublishModel, selection: SelectionState, group
       selection.findingIndexes = new Set(model.findings.map(({ index }) => index));
     }
   } else if (group === 'replies') {
-    if (selection.replyIndexes.size === model.replies.length) {
+    const available = model.replies.filter((reply) => !reply.missing);
+    if (selection.replyIndexes.size === available.length) {
       selection.replyIndexes.clear();
       selection.checkpoint = false;
     } else {
-      selection.replyIndexes = new Set(model.replies.map(({ index }) => index));
+      selection.replyIndexes = new Set(available.map(({ index }) => index));
     }
   } else if (group === 'documents') {
     const summarySelectable = model.summary.state === 'pending' || model.summary.state === 'modified since publish';
@@ -1079,8 +1088,9 @@ export async function runGuidedPublish(
       if (key === 'enter') {
         confirming = true;
       } else if (key === 'toggle-resolve' && focus?.kind === 'reply') {
-        const reply = displayModel.replies.find(({ index }) => index === focus.index)!.value;
-        reply.resolve = !reply.resolve;
+        const reply = displayModel.replies.find(({ index }) => index === focus.index)!;
+        if (reply.resolved || reply.missing) continue;
+        reply.value.resolve = !reply.value.resolve;
         previewOffset = 0;
       } else if (key === 'edit' && (focus?.kind === 'finding' || focus?.kind === 'reply')) {
         const draft = focusedDraft(model, focus);
@@ -1097,6 +1107,8 @@ export async function runGuidedPublish(
           previewOffset = 0;
         }
       } else if (key === 'space' && focus) {
+        if (focus.kind === 'reply' && displayModel.replies.find(({ index }) => index === focus.index)?.missing)
+          continue;
         toggleFocused(selection, focus);
       } else if (key === 'toggle-group' && focus) {
         toggleGroup(displayModel, selection, focus.group);
@@ -1133,6 +1145,7 @@ export async function runGuidedPublish(
 
 export async function runStalePublishPrompt(
   terminal: PublishTerminal = createNodePublishTerminal(),
+  changedThreads?: string[],
 ): Promise<'refresh' | 'cancel'> {
   requireInteractive(terminal);
   await terminal.start();
@@ -1141,7 +1154,9 @@ export async function runStalePublishPrompt(
     while (true) {
       terminal.writeFrame(
         [
-          'This review bundle is stale and its previews may no longer match the target.',
+          changedThreads?.length
+            ? `Selected threads changed or disappeared: ${sanitizeTerminalText(changedThreads.join(', '))}. Refresh and review your replies again.`
+            : 'This review bundle is stale and its previews may no longer match the target.',
           '',
           `${refreshFocused ? '> ' : '  '}Refresh bundle`,
           `${refreshFocused ? '  ' : '> '}Cancel`,

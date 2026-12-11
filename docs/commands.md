@@ -113,14 +113,14 @@ Bare `revpack publish` starts Guided Publish, a TTY-only preview-and-selection s
 - Up and Down move the highlight through groups and items.
 - Space toggles the highlighted item or every selectable item when a group header is highlighted.
 - `a` toggles every selectable item in the focused group.
-- `r` on a reply toggles whether to resolve its thread after posting. The preview shows `reply only` or `resolves thread`. Use `reply only` to leave the decision to the author. The choice lasts for this run and leaves the saved draft unchanged. It never reopens a resolved thread.
+- `r` on an open thread toggles whether to resolve it after posting. The preview shows `reply only` or `resolves thread`. Use `reply only` to leave the decision to the author. The choice lasts until you publish, cancel or refresh. Already resolved threads accept replies with resolution disabled.
 - Page Up and Page Down scroll the complete preview independently.
 - Enter continues to a confirmation showing what will publish and how many drafts will remain.
 - Escape cancels or returns from confirmation to selection; Ctrl+C cancels immediately.
 
 Findings and replies are individually selectable. Unselected findings and replies are deferred: they remain unchanged and in their original order in the output queues for a later publishing run. If pending material is deselected, Guided Publish turns off the checkpoint automatically and does not turn it back on during that run. You can explicitly select it again after reviewing the warning that it will record a checkpoint while drafts remain.
 
-Guided Publish requires the prepared bundle to match the current review-target head. A stale bundle shows only refresh and cancel choices; refresh preserves pending drafts and rebuilds the selection screen. If refresh or freshness detection fails, nothing is published and drafts are left untouched.
+Guided Publish checks the review-target head before selection and after confirmation. If you selected replies, it also fetches the latest threads and compares only those discussions with the bundle before publishing anything. New or edited comments, resolution changes and missing threads trigger a refresh or cancel prompt even when the head is unchanged. Refresh preserves pending drafts and rebuilds the selection screen. Replies to missing threads stay deferred and the checkpoint starts deselected. If the check or refresh fails, nothing is published.
 
 Bare `revpack publish` requires interactive stdin and stdout. It fails with explicit-command guidance when run without a terminal. On Windows, Guided Publish also refuses to start inside JetBrains terminals because their terminal emulator can terminate the PowerShell session when the TUI closes; run it in Windows Terminal instead. The [investigation record](troubleshooting/jetbrains-windows-guided-publish.md) preserves the reproduction, evidence, and criteria for removing this guard. Scripts and CI should use `revpack publish all` or a specific `revpack publish <command>`; these commands remain non-interactive and available in JetBrains terminals.
 

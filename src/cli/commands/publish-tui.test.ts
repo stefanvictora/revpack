@@ -762,7 +762,21 @@ describe('guided publish TUI', () => {
     expect(frame).not.toContain('src/other.ts → src/other.ts');
   });
 
-  it('shows compact original thread context before a reply and its resolution intent', async () => {
+  it('defers missing threads even when toggling the entire reply section', async () => {
+    const terminal = new FakeTerminal(['space', 'toggle-resolve', 'toggle-group', 'toggle-group', 'enter', 'enter']);
+    const model = guidedModel({
+      findings: [],
+      replies: [
+        { index: 1, missing: true, value: { threadId: 'T-001', body: 'Gone', resolve: true } },
+        { index: 2, value: { threadId: 'T-002', body: 'Available', resolve: true } },
+      ],
+    });
+    const selection = await runGuidedPublish(model, terminal);
+    expect(terminal.frames[0]).toContain('Thread missing from bundle');
+    expect(selection).toMatchObject({ replyIndexes: [2], resolveReplyIndexes: [2], checkpoint: false });
+  });
+
+  it('keeps already resolved threads replyable without offering another resolution', async () => {
     const replyContexts = new Map([
       [
         3,
@@ -792,12 +806,12 @@ describe('guided publish TUI', () => {
         },
       ],
     ]);
-    const terminal = new FakeTerminal(['down', 'down', 'escape']);
-
-    await runGuidedPublish(guidedModel({ replyContexts }), terminal);
-
-    const frame = terminal.frames.at(-1)!;
-    expect(frame).toContain('Reply T-001 · resolves thread');
+    const terminal = new FakeTerminal(['down', 'down', 'toggle-resolve', 'enter', 'enter']);
+    const selection = await runGuidedPublish(guidedModel({ replyContexts }), terminal);
+    expect(selection?.replyIndexes).toEqual([3]);
+    expect(selection?.resolveReplyIndexes).toEqual([]);
+    const frame = terminal.frames.at(-2)!;
+    expect(frame).toContain('Reply T-001 · already resolved · reply only');
     expect(frame).toContain('src/reply.ts · new line 21');
     expect(frame).toContain('In reply to @reviewer:');
     expect(stripVTControlCharacters(frame)).toContain('> • Original reviewer context with inline code.');

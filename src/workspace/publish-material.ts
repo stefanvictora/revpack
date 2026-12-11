@@ -12,6 +12,7 @@ import type {
 } from '../core/types.js';
 import { newFindingsArraySchema, repliesArraySchema } from '../core/schemas.js';
 import { computeContentHash } from './thread-digest.js';
+import { findBundleThread } from './thread-utils.js';
 import { parsePatch } from './patch-parser.js';
 import { formatValidationErrors, validateFindings } from './finding-validator.js';
 import { extractDiffContext } from './diff-context.js';
@@ -313,16 +314,10 @@ async function loadReplyContexts(
 ): Promise<Map<number, ReviewThread>> {
   const contexts = new Map<number, ReviewThread>();
   const bundleRoot = path.resolve(workingDir, '.revpack');
-  const threadItems = bundleState.threads?.items ?? [];
 
   await Promise.all(
     replies.map(async (reply) => {
-      const requested = reply.value.threadId.trim().toUpperCase();
-      const item = threadItems.find(
-        (candidate) =>
-          candidate.shortId.toUpperCase() === requested ||
-          candidate.providerThreadId.trim().toUpperCase() === requested,
-      );
+      const item = findBundleThread(bundleState, reply.value.threadId);
       if (!item) return;
 
       const contextPath = resolveWorkspacePath(workingDir, item.file);
@@ -333,7 +328,7 @@ async function loadReplyContexts(
         if (
           typeof parsed === 'object' &&
           parsed !== null &&
-          typeof (parsed as { threadId?: unknown }).threadId === 'string' &&
+          (parsed as { threadId?: unknown }).threadId === item.providerThreadId &&
           Array.isArray((parsed as { comments?: unknown }).comments)
         ) {
           contexts.set(reply.index, parsed as ReviewThread);

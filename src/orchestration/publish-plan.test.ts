@@ -59,6 +59,37 @@ describe('shared publish plan', () => {
     await fs.rm(workingDir, { recursive: true, force: true });
   });
 
+  it('uses the pinned provider IDs and resolves each open thread at most once', async () => {
+    const file = path.join(workingDir, '.revpack', 'bundle.json');
+    const bundle = JSON.parse(await fs.readFile(file, 'utf8'));
+    bundle.threads.items = [
+      { shortId: 'T-001', providerThreadId: 'open', resolved: false, file: '.revpack/threads/T-001.json' },
+      { shortId: 'T-002', providerThreadId: 'closed', resolved: true, file: '.revpack/resolved-threads/T-002.json' },
+    ];
+    await fs.writeFile(file, JSON.stringify(bundle));
+    const replies = ['T-001', 'open', 'T-002'].map((threadId) => ({ threadId, body: 'Reply', resolve: true }));
+    await fs.writeFile(path.join(workingDir, '.revpack', 'outputs', 'replies.json'), JSON.stringify(replies));
+    const material = await loadPublishMaterial(workingDir);
+    const orchestrator = {
+      workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
+      publishReply: vi.fn(),
+      resolveThread: vi.fn(),
+    };
+    const result = await executePublishPlan({
+      material,
+      selection: { ...selectAllPublishMaterial(material), checkpoint: false },
+      orchestrator: orchestrator as never,
+      repository: 'group/project',
+      refresh: false,
+    });
+    expect(result.failures).toEqual([]);
+    expect(orchestrator.publishReply.mock.calls.map((call) => call[1])).toEqual(['open', 'open', 'closed']);
+    expect(orchestrator.resolveThread).toHaveBeenCalledExactlyOnceWith(undefined, 'open', 'group/project');
+    expect(orchestrator.workspace.appendPublishedAction).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'resolve', providerThreadId: 'open' }),
+    );
+  });
+
   it('publishes only selected replies and preserves deferred entries in original order', async () => {
     const replies = [
       { threadId: 'T-001', body: 'First reply', resolve: false },

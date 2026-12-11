@@ -2929,6 +2929,29 @@ describe('ReviewOrchestrator', () => {
       expect(mockProvider.postReply).toHaveBeenCalledWith(targetRef, 'second', expect.stringContaining('Fixed'));
     });
 
+    it('compares only selected thread digests, including edits, new comments, resolution and deletion', async () => {
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      const list = vi.mocked(mockProvider.listAllThreads);
+      const other = { ...mockThread, threadId: 'other' };
+      list.mockResolvedValueOnce([mockThread, other]);
+      const { bundleState } = await orchestrator.prepare('!42', 'group/project');
+      list.mockResolvedValueOnce([mockThread, { ...other, resolved: true }]);
+      await expect(orchestrator.changedReplyThreads(bundleState, ['t-001'])).resolves.toEqual([]);
+      const edited = { ...mockThread.comments[0], body: 'Edited concern' };
+      for (const threads of [
+        [{ ...mockThread, comments: [edited] }],
+        [{ ...mockThread, comments: [...mockThread.comments, { ...edited, id: 'later' }] }],
+        [{ ...mockThread, resolved: true }],
+        [],
+      ]) {
+        list.mockResolvedValueOnce(threads);
+        await expect(orchestrator.changedReplyThreads(bundleState, ['thread-1', 'T-001'])).resolves.toEqual(['T-001']);
+      }
+      await expect(orchestrator.changedReplyThreads(bundleState, ['T-999'])).rejects.toThrow('no matching thread');
+      list.mockRejectedValueOnce(new Error('Offline'));
+      await expect(orchestrator.changedReplyThreads(bundleState, ['T-001'])).rejects.toThrow('Offline');
+    });
+
     it('calls pruneStaleReplies with active thread IDs on refresh', async () => {
       const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
       // First prepare creates the bundle
@@ -3102,6 +3125,8 @@ describe('ReviewOrchestrator', () => {
       await expect(orchestrator.prepare('!42', 'another/project')).rejects.toThrow('Cannot switch review targets');
       expect(await orchestrator.workspace.readOutput('replies.json')).toBe(draft);
       expect(await orchestrator.workspace.loadBundleState()).toEqual(bundleState);
+      const other = { ...bundleState, target: { ...bundleState.target, repository: 'another/project' } };
+      await expect(orchestrator.changedReplyThreads(other, ['T-001'])).rejects.toThrow('active review target changed');
     });
 
     it('sets mode to target_changed when target ID differs from bundle', async () => {

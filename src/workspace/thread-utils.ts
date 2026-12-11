@@ -1,4 +1,11 @@
-import type { ReviewComment, ReviewThread } from '../core/types.js';
+import type { BundleState, BundleThreadItem, ReviewComment, ReviewThread } from '../core/types.js';
+
+export function findBundleThread(bundle: BundleState, ref: string): BundleThreadItem | undefined {
+  const requested = ref.trim();
+  return bundle.threads?.items.find(
+    (item) => item.shortId === requested.toUpperCase() || item.providerThreadId === requested,
+  );
+}
 
 function compareText(a: string | undefined, b: string | undefined): number {
   return (a ?? '').localeCompare(b ?? '');

@@ -28,7 +28,7 @@ import {
   computeThreadDigest,
   computeThreadDigestMap,
 } from '../workspace/thread-digest.js';
-import { activeReviewThreads, filterReviewThreads } from '../workspace/thread-utils.js';
+import { activeReviewThreads, filterReviewThreads, findBundleThread } from '../workspace/thread-utils.js';
 import { extractMarkedSummary } from '../workspace/description-summary.js';
 import {
   buildCheckpointState,
@@ -407,6 +407,30 @@ export class ReviewOrchestrator {
   async open(ref?: string, defaultRepo?: string): Promise<ReviewTarget> {
     const targetRef = await this.resolveRef(ref, defaultRepo);
     return this.provider.getTargetSnapshot(targetRef);
+  }
+
+  /** Recheck selected discussions even when the code head has not moved. */
+  async changedReplyThreads(bundle: BundleState, refs: string[]): Promise<string[]> {
+    const items = refs.map((ref) => {
+      const item = findBundleThread(bundle, ref);
+      if (!item) {
+        throw new Error(
+          'A selected reply has no matching thread in this bundle. Deselect it or run `revpack prepare` to reconcile drafts.',
+        );
+      }
+      return item;
+    });
+    const targetRef = await this.resolveRef(undefined, bundle.target.repository);
+    if (!matchesTarget(bundle, targetRef)) {
+      throw new Error('The active review target changed. Restart Guided Publish.');
+    }
+    const current = new Map((await this.provider.listAllThreads(targetRef)).map((thread) => [thread.threadId, thread]));
+    const changed = new Set<string>();
+    for (const item of items) {
+      const thread = current.get(item.providerThreadId);
+      if (!thread || computeThreadDigest(thread) !== item.digest) changed.add(item.shortId);
+    }
+    return [...changed];
   }
 
   /**

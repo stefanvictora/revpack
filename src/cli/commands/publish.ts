@@ -9,6 +9,7 @@ import { parsePatch } from '../../workspace/patch-parser.js';
 import { validateFindings, formatValidationErrors } from '../../workspace/finding-validator.js';
 import { createOrchestrator, getRepoFromGit, handleError } from '../helpers.js';
 import { computeContentHash } from '../../workspace/thread-digest.js';
+import { findBundleThread } from '../../workspace/thread-utils.js';
 import { mergeWithMarkers, MARKER_START, MARKER_END } from '../../workspace/description-summary.js';
 import { buildFindingHeader } from '../../workspace/finding-formatter.js';
 import { loadPublishMaterial, saveDraftBody, type PublishMaterial } from '../../workspace/publish-material.js';
@@ -596,7 +597,10 @@ function toGuidedPublishModel(material: PublishMaterial): GuidedPublishModel {
     provider: material.bundleState.target.provider,
     findings: material.findings.map(({ index, value }) => ({ index, value })),
     findingContexts: material.findingContexts,
-    replies: material.replies.map(({ index, value }) => ({ index, value })),
+    replies: material.replies.map(({ index, value }) => {
+      const thread = findBundleThread(material.bundleState, value.threadId);
+      return { index, value, resolved: thread?.resolved, missing: !thread };
+    }),
     replyContexts: material.replyContexts,
     summary: { state: material.summary.state, content: material.summary.content },
     note: { content: material.note.content },
@@ -740,8 +744,8 @@ async function guidedPublish(
   const orchestrator = await createPublishOrchestrator();
   const repository = material.bundleState.target.repository;
 
-  const refreshStaleBundle = async (): Promise<boolean> => {
-    const staleChoice = await runStalePrompt(terminal);
+  const refreshStaleBundle = async (changedThreads?: string[]): Promise<boolean> => {
+    const staleChoice = await runStalePrompt(terminal, changedThreads);
     if (staleChoice === 'cancel') {
       console.log(chalk.dim('Publishing cancelled.'));
       return false;
@@ -789,6 +793,16 @@ async function guidedPublish(
     if (confirmedFreshness === 'stale') {
       if (!(await refreshStaleBundle())) return;
       continue;
+    }
+
+    if (selection.replyIndexes.length) {
+      const selected = new Set(selection.replyIndexes);
+      const refs = material.replies.filter(({ index }) => selected.has(index)).map(({ value }) => value.threadId);
+      const changed = await orchestrator.changedReplyThreads(material.bundleState, refs);
+      if (changed.length) {
+        if (!(await refreshStaleBundle(changed))) return;
+        continue;
+      }
     }
 
     await executePreparedPublishPlan(material, selection, orchestrator, repository, opts.refresh !== false);

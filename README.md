@@ -127,7 +127,7 @@ Run bare `revpack publish` in an interactive terminal to open Guided Publish. It
 
 Pending material starts selected. If you leave out a finding or reply, it remains unchanged as a deferred draft for a later run. Deselecting pending material also turns off the checkpoint; you can explicitly re-enable it after reviewing a warning that drafts will remain.
 
-Guided Publish will not publish from a stale bundle. It offers to refresh the bundle, preserving pending drafts, or cancel. If freshness cannot be determined, publishing stops rather than proceeding with potentially outdated previews.
+Guided Publish checks the target head and rechecks selected threads before publishing. If a discussion changes or disappears, you can refresh the bundle and review your selection again, or cancel. Refresh keeps thread numbers stable and preserves pending drafts. Replies to missing threads stay deferred. You can still reply to resolved threads without resolving them again.
 
 Bare `revpack publish` requires interactive input and output terminals. On Windows, Guided Publish refuses to start
 inside JetBrains terminals because their terminal emulator can terminate the PowerShell session when the TUI closes;

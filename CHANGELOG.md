@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Guided Publish lets you press `r` on a reply to choose whether to resolve the thread after posting it in this run.
+- Guided Publish lets you press `r` on a reply to choose whether to resolve the thread after posting it in this run. Already resolved threads accept replies with resolution disabled.
 - Bitbucket Cloud bundles include open and completed pull request tasks in `.revpack/tasks.md`, with related thread IDs when available.
 - Guided Publish can edit the Markdown of a focused finding or reply with `e`. Saved changes stay in the local draft, including when you defer the item or cancel publishing.
 - Guided Publish now supports mouse-wheel scrolling: the preview scrolls when the pointer is over it, while the selection list navigates when the pointer is over the list.
@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Refreshing a bundle keeps thread numbers bound to their original discussions when threads disappear or change order. Prepare prevents pending replies from moving to a different review target.
+- Guided Publish rechecks selected discussions after confirmation and offers to refresh or cancel if they changed, even when the code is unchanged.
 - Bitbucket Cloud threads now include replies to replies in chronological order.
 - Updated runtime dependencies to address published security advisories in Handlebars, Undici, and Zod. Removed the unused configuration dependency that pulled fast-uri into production installs.
 - Prepared review bundles now identify Bitbucket Cloud pull requests correctly in the agent context.

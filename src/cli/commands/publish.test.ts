@@ -863,8 +863,95 @@ describe('publish command internals', () => {
     await expect(fs.readFile(repliesPath, 'utf-8')).resolves.toBe(original);
   });
 
-  async function editReplyInSelector(publish: boolean) {
+  async function writeGuidedReplyBundle(resolved = false) {
     await writeBundleState('gitlab');
+    const file = path.join(tmpDir, '.revpack', 'bundle.json');
+    const bundle = JSON.parse(await fs.readFile(file, 'utf8'));
+    bundle.threads = {
+      items: [1, 2].map((n) => ({
+        shortId: `T-00${n}`,
+        providerThreadId: `remote-${n}`,
+        file: `.revpack/threads/T-00${n}.json`,
+        resolved,
+      })),
+    };
+    await fs.writeFile(file, JSON.stringify(bundle));
+  }
+
+  it('requires a new confirmation after thread changes at the same head and skips redundant resolution', async () => {
+    await writeGuidedReplyBundle();
+    const outputs = path.join(tmpDir, '.revpack', 'outputs');
+    await fs.mkdir(outputs, { recursive: true });
+    const drafts = [
+      { threadId: 'T-001', body: 'Fixed', resolve: true },
+      { threadId: 'T-002', body: 'Deferred', resolve: false },
+    ];
+    await fs.writeFile(path.join(outputs, 'replies.json'), JSON.stringify(drafts));
+    const terminal = makeTerminal();
+    const keys = ['down', 'space', 'enter', 'enter', 'enter', 'toggle-resolve', 'down', 'space', 'enter', 'enter'];
+    terminal.readKey.mockImplementation(() => {
+      if (!keys.length) throw new Error('No more input');
+      return keys.shift();
+    });
+    const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      changedReplyThreads: vi.fn().mockResolvedValueOnce(['T-001']).mockResolvedValueOnce([]),
+      prepare: vi.fn().mockImplementation(async () => {
+        expect(orchestrator.publishReply).not.toHaveBeenCalled();
+        await writeGuidedReplyBundle(true);
+      }),
+      publishReply: vi.fn(),
+      resolveThread: vi.fn(),
+      workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
+    };
+    await __testing.guidedPublish(
+      { refresh: false },
+      { terminal, createOrchestrator: vi.fn().mockResolvedValue(orchestrator) },
+    );
+    expect(orchestrator.changedReplyThreads.mock.calls.map((call) => call[1])).toEqual([['T-001'], ['T-001']]);
+    expect(terminal.writeFrame).toHaveBeenCalledWith(
+      expect.stringContaining('Selected threads changed or disappeared: T-001'),
+    );
+    expect(terminal.writeFrame).toHaveBeenCalledWith(expect.stringContaining('already resolved · reply only'));
+    expect(orchestrator.prepare).toHaveBeenCalledExactlyOnceWith(undefined, 'group/project', {
+      preservePendingOutputs: true,
+    });
+    expect(orchestrator.publishReply).toHaveBeenCalledTimes(1);
+    expect(orchestrator.resolveThread).not.toHaveBeenCalled();
+    expect(JSON.parse(await fs.readFile(path.join(outputs, 'replies.json'), 'utf8'))).toEqual([drafts[1]]);
+  });
+
+  it('stops the entire publish plan if selected thread freshness cannot be checked', async () => {
+    await writeGuidedReplyBundle();
+    await writeValidFindingBundle();
+    const file = path.join(tmpDir, '.revpack', 'outputs', 'replies.json');
+    const raw = JSON.stringify([{ threadId: 'T-001', body: 'Reply', resolve: true }]);
+    await fs.writeFile(file, raw);
+    const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      changedReplyThreads: vi.fn().mockRejectedValue(new Error('Offline')),
+      publishReply: vi.fn(),
+      publishFinding: vi.fn(),
+      publishCheckpoint: vi.fn(),
+    };
+    await expect(
+      __testing.guidedPublish(
+        {},
+        {
+          terminal: makeTerminal(),
+          createOrchestrator: vi.fn().mockResolvedValue(orchestrator),
+          runSelector: vi.fn().mockResolvedValue({ replyIndexes: [0], findingIndexes: [0], checkpoint: true }),
+        },
+      ),
+    ).rejects.toThrow('Offline');
+    expect(orchestrator.publishReply).not.toHaveBeenCalled();
+    expect(orchestrator.publishFinding).not.toHaveBeenCalled();
+    expect(orchestrator.publishCheckpoint).not.toHaveBeenCalled();
+    expect(await fs.readFile(file, 'utf8')).toBe(raw);
+  });
+
+  async function editReplyInSelector(publish: boolean) {
+    await writeGuidedReplyBundle();
     const outputs = path.join(tmpDir, '.revpack', 'outputs');
     await fs.mkdir(outputs, { recursive: true });
     const repliesPath = path.join(outputs, 'replies.json');
@@ -884,6 +971,7 @@ describe('publish command internals', () => {
     });
     const orchestrator = {
       open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      changedReplyThreads: vi.fn().mockResolvedValue([]),
       publishReply: vi.fn(),
       publishCheckpoint: vi.fn(),
       workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
@@ -902,7 +990,7 @@ describe('publish command internals', () => {
     const { orchestrator } = await editReplyInSelector(true);
     expect(orchestrator.publishReply).toHaveBeenCalledWith(
       undefined,
-      'T-001',
+      'remote-1',
       'Draft\nRevision',
       expect.objectContaining({ kind: 'generation', model: 'M' }),
       'group/project',
@@ -916,7 +1004,7 @@ describe('publish command internals', () => {
   });
 
   it('publishes both replies and only resolves the thread chosen in Guided Publish', async () => {
-    await writeBundleState('gitlab');
+    await writeGuidedReplyBundle();
     const outputs = path.join(tmpDir, '.revpack', 'outputs');
     await fs.mkdir(outputs, { recursive: true });
     await fs.writeFile(
@@ -934,6 +1022,7 @@ describe('publish command internals', () => {
     });
     const orchestrator = {
       open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      changedReplyThreads: vi.fn().mockResolvedValue([]),
       publishReply: vi.fn(),
       resolveThread: vi.fn(),
       publishCheckpoint: vi.fn(),
@@ -944,11 +1033,11 @@ describe('publish command internals', () => {
       { terminal, createOrchestrator: vi.fn().mockResolvedValue(orchestrator) },
     );
     expect(orchestrator.publishReply).toHaveBeenCalledTimes(2);
-    expect(orchestrator.resolveThread).toHaveBeenCalledExactlyOnceWith(undefined, 'T-002', 'group/project');
+    expect(orchestrator.resolveThread).toHaveBeenCalledExactlyOnceWith(undefined, 'remote-2', 'group/project');
   });
 
   it('hands an accepted guided selection to the shared executor without refreshing when disabled', async () => {
-    await writeBundleState('gitlab');
+    await writeGuidedReplyBundle();
     await fs.mkdir(path.join(tmpDir, '.revpack', 'outputs'), { recursive: true });
     const repliesPath = path.join(tmpDir, '.revpack', 'outputs', 'replies.json');
     await fs.writeFile(
@@ -958,6 +1047,7 @@ describe('publish command internals', () => {
     );
     const orchestrator = {
       open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      changedReplyThreads: vi.fn().mockResolvedValue([]),
       workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
       publishReply: vi.fn().mockResolvedValue(undefined),
       prepare: vi.fn(),
@@ -981,7 +1071,7 @@ describe('publish command internals', () => {
     expect(orchestrator.open).toHaveBeenCalledTimes(2);
     expect(orchestrator.publishReply).toHaveBeenCalledWith(
       undefined,
-      'T-001',
+      'remote-1',
       'Confirmed reply',
       { kind: 'generation' },
       'group/project',
@@ -992,7 +1082,7 @@ describe('publish command internals', () => {
   });
 
   it('refreshes by default after an accepted guided selection', async () => {
-    await writeBundleState('gitlab');
+    await writeGuidedReplyBundle();
     await fs.mkdir(path.join(tmpDir, '.revpack', 'outputs'), { recursive: true });
     await fs.writeFile(
       path.join(tmpDir, '.revpack', 'outputs', 'replies.json'),
@@ -1001,6 +1091,7 @@ describe('publish command internals', () => {
     );
     const orchestrator = {
       open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      changedReplyThreads: vi.fn().mockResolvedValue([]),
       workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
       publishReply: vi.fn().mockResolvedValue(undefined),
       prepare: vi.fn().mockResolvedValue(undefined),

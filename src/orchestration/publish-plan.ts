@@ -9,6 +9,7 @@ import {
 import { renderPublishFindingBody } from '../workspace/finding-formatter.js';
 import { mergeWithMarkers } from '../workspace/description-summary.js';
 import { computeContentHash } from '../workspace/thread-digest.js';
+import { findBundleThread } from '../workspace/thread-utils.js';
 import { generationPublishAttribution } from './comment-attribution.js';
 
 export type PublishPlanItemKind = 'reply' | 'finding' | 'summary' | 'note' | 'checkpoint';
@@ -102,17 +103,20 @@ export async function executePublishPlan(options: ExecutePublishPlanOptions): Pr
   const successes: PublishPlanItemResult[] = [];
   const failures: PublishPlanFailure[] = [];
   const publishedReplyIndexes = new Set<number>();
+  const resolvedThreads = new Set<string>();
   const publishedFindingIndexes = new Set<number>();
 
   if (selectedReplies.size > 0) onProgress?.({ type: 'section', section: 'replies' });
   for (const reply of material.replies) {
     if (!selectedReplies.has(reply.index)) continue;
+    const thread = findBundleThread(material.bundleState, reply.value.threadId);
+    const providerThreadId = thread?.providerThreadId ?? reply.value.threadId;
     const item = { kind: 'reply' as const, index: reply.index, label: reply.value.threadId };
     let resolving = false;
     try {
       await orchestrator.publishReply(
         undefined,
-        reply.value.threadId,
+        providerThreadId,
         reply.value.body,
         generationPublishAttribution(reply.value.generation),
         repository,
@@ -124,18 +128,20 @@ export async function executePublishPlan(options: ExecutePublishPlanOptions): Pr
       publishedReplyIndexes.add(reply.index);
       const tracked = await orchestrator.workspace.appendPublishedAction({
         type: 'reply',
-        providerThreadId: reply.value.threadId,
+        providerThreadId,
         title: reply.value.body.split('\n')[0].slice(0, 80),
         publishedAt: new Date().toISOString(),
       });
       if (!tracked) throw new Error(`Could not record the published reply ${reply.value.threadId}.`);
-      if (resolutions?.has(reply.index) ?? reply.value.resolve) {
+      const shouldResolve = resolutions?.has(reply.index) ?? reply.value.resolve;
+      if (shouldResolve && !thread?.resolved && !resolvedThreads.has(providerThreadId)) {
         resolving = true;
-        await orchestrator.resolveThread(undefined, reply.value.threadId, repository);
+        await orchestrator.resolveThread(undefined, providerThreadId, repository);
         resolving = false;
+        resolvedThreads.add(providerThreadId);
         const resolutionTracked = await orchestrator.workspace.appendPublishedAction({
           type: 'resolve',
-          providerThreadId: reply.value.threadId,
+          providerThreadId,
           title: 'Thread resolved',
           publishedAt: new Date().toISOString(),
         });
