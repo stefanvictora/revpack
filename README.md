@@ -170,6 +170,8 @@ npm run build
 
 Use `npm run lint:fix` and `npm run format` to apply fixes.
 
+Run `npm run demo:publish` to regenerate the [Guided Publish demo](scripts/guided-publish-demo/README.md) with sample data.
+
 ## License
 
 [MIT](LICENSE)

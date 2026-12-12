@@ -44,6 +44,8 @@ Choose the lightest check that covers the change. On PowerShell, use `npm.cmd` i
 
 Do not run slow or broad verification when a targeted command covers the change.
 
+When changing a Guided Publish screen shown in the README, run `npm run demo:publish` and inspect `docs/assets/guided-publish.gif`. The [demo generator](scripts/guided-publish-demo/README.md) uses the real TUI with synthetic drafts and scripted input.
+
 ## Changelog
 
 `CHANGELOG.md` is user-facing. Follow its existing structure and category headings.
