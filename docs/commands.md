@@ -127,7 +127,9 @@ Unselected findings and replies stay in their original order in the output queue
 
 Guided Publish checks the review-target head before selection and after confirmation. If you selected replies, it also fetches the latest threads and compares only those discussions with the bundle before publishing anything. New or edited comments, resolution changes and missing threads trigger a refresh or cancel prompt even when the head is unchanged. Refresh preserves pending drafts and rebuilds the selection screen. Replies to missing threads stay deferred and the checkpoint starts deselected. If the check or refresh fails, nothing is published.
 
-Bare `revpack publish` requires interactive stdin and stdout. It fails with explicit-command guidance when run without a terminal. On Windows, Guided Publish also refuses to start inside JetBrains terminals because their terminal emulator can terminate the PowerShell session when the TUI closes; run it in Windows Terminal instead. The [investigation record](troubleshooting/jetbrains-windows-guided-publish.md) preserves the reproduction, evidence, and criteria for removing this guard. Scripts and CI should use `revpack publish all` or a specific `revpack publish <command>`; these commands remain non-interactive and available in JetBrains terminals.
+Bare `revpack publish` requires interactive stdin and stdout. It fails with explicit-command guidance when run without a terminal. For scripts and CI, use `revpack publish all` or a specific `revpack publish <command>`.
+
+In IntelliJ IDEA 2026.2.0.1 on Windows, pressing **Enter** to close a Guided Publish prompt could end the PowerShell session. If this happens, use Windows Terminal. The [troubleshooting guide](troubleshooting/jetbrains-windows-guided-publish.md#minimal-reproduction) includes a way to test your terminal without publishing.
 
 `revpack publish description` is kept as a compatibility alias for `revpack publish summary`.
 `revpack publish note` publishes `.revpack/outputs/note.md` as a visible review note. `revpack publish review` remains a compatibility alias for the same file.

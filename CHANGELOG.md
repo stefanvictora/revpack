@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Guided Publish now starts in interactive JetBrains terminals on Windows.
 - The README now starts with a Guided Publish demo and separate quick starts for local branches and remote reviews. The command reference covers provider credentials, draft editing and cleanup.
 - Guided Publish gives the preview more space, leads finding rows with their Markdown title and sorts replies naturally by thread ID. Keyboard hints adapt to the highlighted item and keep each key with its action when wrapping.
 - Thread Markdown now reconstructs Thread Context from local Git, falls back to context already embedded in normal provider thread responses, and reports unavailable history per thread instead of making additional provider requests or substituting current code.

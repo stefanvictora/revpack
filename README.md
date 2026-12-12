@@ -150,7 +150,7 @@ In `revpack publish`, use ↑ and ↓ or the mouse wheel to browse. Available it
 
 Guided Publish checks for new commits and changes to selected discussions before posting. If anything changed, you can refresh and review your choices again.
 
-On Windows, Guided Publish is disabled in [JetBrains terminals](docs/troubleshooting/jetbrains-windows-guided-publish.md). Use Windows Terminal instead. For scripts and CI, use the [explicit publish commands](docs/commands.md#publish). Publish the checkpoint last.
+For scripts and CI, use the [explicit publish commands](docs/commands.md#publish). Publish the checkpoint last.
 
 ## Documentation
 

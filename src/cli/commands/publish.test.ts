@@ -20,7 +20,6 @@ describe('publish command internals', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    vi.stubEnv('TERMINAL_EMULATOR', '');
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'revpack-publish-test-'));
     vi.spyOn(process, 'cwd').mockReturnValue(tmpDir);
     vi.mocked(getRepoFromGit).mockResolvedValue('group/project');
@@ -429,27 +428,9 @@ describe('publish command internals', () => {
     );
   });
 
-  it('rejects guided publishing in JetBrains terminals on Windows', () => {
-    expect(() =>
-      __testing.requireInteractiveTerminal(
-        { interactive: true },
-        { platform: 'win32', terminalEmulator: 'JetBrains-JediTerm' },
-      ),
-    ).toThrow(
-      'Guided Publish is disabled in JetBrains terminals on Windows because the terminal emulator can terminate ' +
-        'the PowerShell session when the TUI closes.\n' +
-        'Run `revpack publish` in Windows Terminal instead. Explicit `revpack publish <command>` subcommands remain ' +
-        'available here.',
-    );
-  });
-
-  it.each([
-    ['linux', 'JetBrains-JediTerm'],
-    ['win32', 'Windows Terminal'],
-  ] as const)('allows guided publishing on %s with %s', (platform, terminalEmulator) => {
-    expect(() =>
-      __testing.requireInteractiveTerminal({ interactive: true }, { platform, terminalEmulator }),
-    ).not.toThrow();
+  it('allows guided publishing in interactive JetBrains terminals', () => {
+    vi.stubEnv('TERMINAL_EMULATOR', 'JetBrains-JediTerm');
+    expect(() => __testing.requireInteractiveTerminal({ interactive: true })).not.toThrow();
   });
 
   it('checks terminal interactivity before reading the active bundle', async () => {

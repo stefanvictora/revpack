@@ -2,8 +2,15 @@
 
 ## Status
 
-Guided Publish is blocked in JetBrains terminals on Windows. This is a compatibility guard, not a root-cause fix.
-Explicit `revpack publish <command>` subcommands remain available because they do not start the TUI.
+Guided Publish worked in a local retest after an IntelliJ update on 2026-12-12. The
+[JetBrains 2026.3 release notes](https://www.jetbrains.com/ides/whatsnew/2026-3/) list Ghostty as the new default
+terminal emulator. The retest did not establish which change resolved the failure.
+
+Revpack allows Guided Publish in interactive JetBrains terminals on Windows. The previous check for
+`TERMINAL_EMULATOR=JetBrains-JediTerm` could not identify the affected IDE build. If pressing Enter closes your
+PowerShell session, use Windows Terminal or an explicit `revpack publish <command>` subcommand that skips the TUI.
+
+## Affected environment
 
 The failure was investigated on 2026-07-26 with:
 
@@ -104,22 +111,7 @@ The current leading hypothesis is that completing a JetBrains PowerShell command
 full-screen lifecycle is restored corrupts terminal/editor offsets or PTY state. The individual terminal operations
 were not sufficient to reproduce the failure in isolation.
 
-## Current mitigation
-
-Bare `revpack publish` checks for:
-
-```text
-process.platform === "win32"
-TERMINAL_EMULATOR === "JetBrains-JediTerm"
-```
-
-When both match, revpack stops before reading the active bundle and directs the user to Windows Terminal. Keep the
-guard narrowly scoped: do not block explicit publish subcommands, non-Windows JetBrains terminals, or other Windows
-terminal emulators.
-
-## Revisit and removal checklist
-
-Before weakening or removing the guard:
+## Retest checklist
 
 1. Retest the minimal reproduction in the latest stable IntelliJ IDEA on Windows.
 2. Test both current JetBrains terminal engines in newly opened sessions.
@@ -129,5 +121,5 @@ Before weakening or removing the guard:
 6. Isolate terminal operations with a custom `PublishTerminal`, especially frame clearing versus alternate-screen use.
 7. Search JetBrains YouTrack for a fixed issue matching the recorded exception and attach this minimal reproduction
    if no issue exists.
-8. Retain the guard until both the standalone reproduction and the complete publish flow return to a usable
-   PowerShell prompt after Enter.
+8. Verify that both the standalone reproduction and the complete publish flow return to a usable PowerShell
+   prompt after Enter.
