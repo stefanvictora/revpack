@@ -8,6 +8,7 @@ import type {
   ReviewThread,
 } from '../../core/types.js';
 import chalk from 'chalk';
+import stringWidth from 'string-width';
 import { editDraftBody } from './publish-tui-editor.js';
 import { emitKeypressEvents } from 'node:readline';
 import {
@@ -711,6 +712,8 @@ function renderPreview(
 }
 
 interface SelectionLayout {
+  materialLines: string[];
+  footerLines: string[];
   wide: boolean;
   listWidth: number;
   previewWidth: number;
@@ -719,10 +722,36 @@ interface SelectionLayout {
   previewHeight: number;
 }
 
-const SELECTION_KEY_HELP =
-  '↑↓/wheel navigate  Space toggle  e edit  r toggle resolution  a toggle section  PgUp/PgDn scroll  Enter next  Esc cancel';
+function selectionKeyHelp(model: GuidedPublishModel, focus: FocusTarget | undefined, columns: number): string[] {
+  const reply = focus?.kind === 'reply' ? model.replies.find(({ index }) => index === focus.index) : undefined;
+  const actions = [];
+  if (focus && !reply?.missing) actions.push('Space toggle');
+  const canToggleSection = !reply?.missing || model.replies.some((item) => !item.missing);
+  if (focus && focus.kind !== 'checkpoint' && canToggleSection) actions.push('a toggle section');
+  if (focus?.kind === 'finding' || reply) actions.push('e edit');
+  if (reply && !reply.resolved && !reply.missing) actions.push('r toggle resolution');
 
-function selectionFooterLines(model: GuidedPublishModel, selection: SelectionState, columns: number): string[] {
+  const navigation = ['↑↓/wheel navigate', 'PgUp/PgDn scroll', 'Enter next', 'Esc cancel'];
+  // Keep the footer height stable as focus moves between drafts and documents.
+  const groups = columns >= 120 ? [[...actions, ...navigation]] : [actions, navigation];
+  return groups.flatMap((group) => {
+    const lines: string[] = [];
+    for (const hint of group) {
+      const last = lines.at(-1);
+      const combined = last ? `${last}  ${hint}` : hint;
+      if (last && stringWidth(combined) <= columns) lines[lines.length - 1] = combined;
+      else lines.push(hint);
+    }
+    return lines.map((line) => chalk.dim(line));
+  });
+}
+
+function selectionFooterLines(
+  model: GuidedPublishModel,
+  selection: SelectionState,
+  focus: FocusTarget | undefined,
+  columns: number,
+): string[] {
   const selectedCount =
     selection.findingIndexes.size +
     selection.replyIndexes.size +
@@ -738,30 +767,32 @@ function selectionFooterLines(model: GuidedPublishModel, selection: SelectionSta
       columns,
     ),
     ...(warning ? warningWrapped(warning, columns) : []),
-    ...dimWrapped(SELECTION_KEY_HELP, columns),
+    ...selectionKeyHelp(model, focus, columns),
   ];
 }
 
 function selectionLayout(
+  model: GuidedPublishModel,
+  selection: SelectionState,
+  focus: FocusTarget | undefined,
   dimensions: { columns: number; rows: number },
-  footerHeight: number,
-  showPreviewHeading: boolean,
-  materialHeight: number,
 ): SelectionLayout {
   const wide = dimensions.columns >= 100;
   const listWidth = wide ? Math.min(48, Math.max(34, Math.floor(dimensions.columns * 0.38))) : dimensions.columns;
+  const materialLines = selectionMaterialLines(model, selection, focus, listWidth);
+  const footerLines = selectionFooterLines(model, selection, focus, dimensions.columns);
   const previewWidth = wide ? Math.max(20, dimensions.columns - listWidth - 3) : Math.max(20, dimensions.columns - 2);
-  const availableHeight = Math.max(6, dimensions.rows - footerHeight);
-  const previewChromeHeight = (wide ? 0 : 1) + Number(showPreviewHeading);
+  const availableHeight = Math.max(6, dimensions.rows - footerLines.length);
+  const previewChromeHeight = (wide ? 0 : 1) + Number(showPreviewHeading(focus));
   const listHeight = wide
     ? availableHeight
     : Math.min(
-        materialHeight,
+        materialLines.length,
         availableHeight - previewChromeHeight - 1,
         Math.max(4, Math.ceil(availableHeight * 0.55)),
       );
   const previewHeight = Math.max(1, availableHeight - (wide ? 0 : listHeight) - previewChromeHeight);
-  return { wide, listWidth, previewWidth, availableHeight, listHeight, previewHeight };
+  return { materialLines, footerLines, wide, listWidth, previewWidth, availableHeight, listHeight, previewHeight };
 }
 
 function mouseWheelRegion(
@@ -771,10 +802,7 @@ function mouseWheelRegion(
   dimensions: { columns: number; rows: number },
   event: PublishTerminalMouseWheel,
 ): 'list' | 'preview' | undefined {
-  const footerLines = selectionFooterLines(model, selection, dimensions.columns);
-  const materialHeight = selectionMaterialLines(model, selection, focus).length;
-  const previewHeading = showPreviewHeading(focus);
-  const layout = selectionLayout(dimensions, footerLines.length, previewHeading, materialHeight);
+  const layout = selectionLayout(model, selection, focus, dimensions);
   const row = event.y - 1;
   const column = event.x - 1;
   if (row < 0 || row >= layout.availableHeight || column < 0 || column >= dimensions.columns) return undefined;
@@ -786,7 +814,7 @@ function mouseWheelRegion(
   }
   if (row < layout.listHeight) return 'list';
 
-  const previewTop = layout.listHeight + 1 + Number(previewHeading);
+  const previewTop = layout.listHeight + 1 + Number(showPreviewHeading(focus));
   return row >= previewTop && row < previewTop + layout.previewHeight ? 'preview' : undefined;
 }
 
@@ -796,10 +824,7 @@ function previewViewportHeight(
   focus: FocusTarget | undefined,
   dimensions: { columns: number; rows: number },
 ): number {
-  const footerLines = selectionFooterLines(model, selection, dimensions.columns);
-  const materialHeight = selectionMaterialLines(model, selection, focus).length;
-  const layout = selectionLayout(dimensions, footerLines.length, showPreviewHeading(focus), materialHeight);
-  return layout.previewHeight;
+  return selectionLayout(model, selection, focus, dimensions).previewHeight;
 }
 
 function showPreviewHeading(focus: FocusTarget | undefined): boolean {
@@ -812,9 +837,7 @@ function maximumPreviewOffset(
   focus: FocusTarget | undefined,
   dimensions: { columns: number; rows: number },
 ): number {
-  const footerLines = selectionFooterLines(model, selection, dimensions.columns);
-  const materialHeight = selectionMaterialLines(model, selection, focus).length;
-  const layout = selectionLayout(dimensions, footerLines.length, showPreviewHeading(focus), materialHeight);
+  const layout = selectionLayout(model, selection, focus, dimensions);
   return Math.max(0, renderPreview(model, selection, focus, layout.previewWidth).length - layout.previewHeight);
 }
 
@@ -838,6 +861,7 @@ function selectionMaterialLines(
   model: GuidedPublishModel,
   selection: SelectionState,
   focus: FocusTarget | undefined,
+  width: number,
 ): string[] {
   const summaryDetail =
     model.summary.state === 'empty' ? 'none' : model.summary.state === 'published' ? 'current' : model.summary.state;
@@ -872,12 +896,13 @@ function selectionMaterialLines(
     ),
     ...model.replies.map(({ index, value }) => {
       const focused = focus?.kind === 'reply' && focus.index === index;
-      return boldWhenFocused(
-        ` ${focusMarker(focused)}${selection.replyIndexes.has(index) ? '[x]' : '[ ]'} ${
-          value.threadId
-        } ${renderMarkdownPreviewLabel(value.body, '(empty reply)')}`,
-        focused,
-      );
+      const selected = selection.replyIndexes.has(index);
+      const prefix = ` ${focusMarker(focused)}${selected ? '[x]' : '[ ]'} ${value.threadId}`;
+      const row = `${prefix} ${renderMarkdownPreviewLabel(value.body, '(empty reply)')}`;
+      const marker = ' +resolve';
+      if (!selected || !value.resolve || stringWidth(prefix + marker) >= width) return boldWhenFocused(row, focused);
+      const label = fitColumn(row, width - marker.length);
+      return boldWhenFocused(label, focused) + chalk.dim(marker);
     }),
     '',
     dimWhenDisabled(`Overview — ${sectionSelectionStatus(selectedOverview, overviewTotal)}`, overviewTotal === 0),
@@ -921,10 +946,9 @@ function renderSelection(
   dimensions: { columns: number; rows: number },
   previewOffset: number,
 ): string {
-  const materialLines = selectionMaterialLines(model, selection, focus);
-  const footerLines = selectionFooterLines(model, selection, dimensions.columns);
+  const layout = selectionLayout(model, selection, focus, dimensions);
+  const { materialLines, footerLines } = layout;
   const previewHasHeading = showPreviewHeading(focus);
-  const layout = selectionLayout(dimensions, footerLines.length, previewHasHeading, materialLines.length);
   const previewLines = renderPreview(model, selection, focus, layout.previewWidth);
   const contentLines = layout.wide
     ? (() => {

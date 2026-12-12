@@ -118,7 +118,7 @@ Bare `revpack publish` starts Guided Publish, a TTY-only preview-and-selection s
 - Space toggles the highlighted item. Section headings are informational.
 - `a` toggles every selectable item in the focused group.
 - `e` opens the Markdown editor for a finding or reply. Enter inserts a line break. Ctrl+S saves to the local draft and returns to the preview. Escape asks before discarding unsaved changes. Saved edits keep their attribution and survive cancelling the publish session.
-- `r` on an open thread toggles whether to resolve it after posting. The preview shows `reply only` or `resolves thread`. Use `reply only` to leave the decision to the author. The choice lasts until you publish, cancel or refresh. Already resolved threads accept replies with resolution disabled.
+- `r` on an open thread toggles whether to resolve it after posting. The list shows `+resolve` beside selected replies that will close a thread when there is room for the marker. The preview shows `reply only` or `resolves thread`. Use `reply only` to leave the decision to the author. The choice lasts until you publish, cancel or refresh. Already resolved threads accept replies with resolution disabled.
 - Page Up and Page Down scroll the complete preview independently.
 - Enter continues to a confirmation showing what will publish and how many drafts will remain.
 - Escape cancels or returns from confirmation to selection; Ctrl+C cancels immediately.

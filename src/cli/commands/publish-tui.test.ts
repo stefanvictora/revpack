@@ -329,6 +329,43 @@ describe('guided publish TUI', () => {
     });
   });
 
+  it('keeps navigation together and shows actions for the focused item', async () => {
+    const terminal = new FakeTerminal(['down', 'down', 'down', 'down', 'down', 'escape'], { columns: 102, rows: 20 });
+    await runGuidedPublish(guidedModel(), terminal);
+
+    const footers = terminal.frames.map((frame) => stripVTControlCharacters(frame).split('\n').slice(-2));
+    for (const [, navigation] of footers) {
+      expect(navigation).toBe('↑↓/wheel navigate  PgUp/PgDn scroll  Enter next  Esc cancel');
+    }
+    expect(footers[0][0]).toBe('Space toggle  a toggle section  e edit');
+    expect(footers[2][0]).toBe('Space toggle  a toggle section  e edit  r toggle resolution');
+    expect(footers[3][0]).toBe('Space toggle  a toggle section');
+    expect(footers[5][0]).toBe('Space toggle');
+  });
+
+  it('keeps each shortcut and its action on the same line in narrow terminals', async () => {
+    const terminal = new FakeTerminal(['escape'], { columns: 36, rows: 24 });
+    await runGuidedPublish(guidedModel({ findings: [] }), terminal);
+    const frame = stripVTControlCharacters(terminal.frames[0]);
+    for (const hint of ['a toggle section', 'r toggle resolution', 'PgUp/PgDn scroll', 'Enter next', 'Esc cancel']) {
+      expect(frame).toContain(hint);
+    }
+    expect(frame.split('\n').every((line) => stringWidth(line) <= 36)).toBe(true);
+  });
+
+  it('keeps the reply text aligned and preserves the thread ID when the marker cannot fit', async () => {
+    const terminal = new FakeTerminal(
+      ['toggle-resolve', 'toggle-resolve', { key: 'resize', size: { columns: 20, rows: 32 } }, 'escape'],
+      { columns: 102, rows: 20 },
+    );
+    await runGuidedPublish(guidedModel({ findings: [] }), terminal);
+    const frames = terminal.frames.map(stripVTControlCharacters);
+    expect(frames[0]).toMatch(/T-001 The complete dr… \+resolve │/);
+    expect(frames[1]).toContain('T-001 The complete draft reply.');
+    expect(frames[3]).toContain('[x] T-001 The co…');
+    expect(frames[3]).not.toContain('+resolve');
+  });
+
   it('toggles resolution by original reply index without editing or selecting deferred drafts', async () => {
     const model = guidedModel({
       findings: [],
@@ -353,6 +390,11 @@ describe('guided publish TUI', () => {
     const selection = await runGuidedPublish(model, terminal);
 
     expect(terminal.frames[0]).toContain('r toggle resolution');
+    const frames = terminal.frames.map(stripVTControlCharacters);
+    expect(frames[0]).toMatch(/\[x\] T-002 First +\+resolve/);
+    expect(frames[1]).toMatch(/\[x\] T-002 First +│/);
+    expect(frames[3]).toMatch(/\[x\] T-010 Later +\+resolve/);
+    expect(frames[5]).toMatch(/\[ \] T-012 Deferred +│/);
     expect(terminal.frames[1]).toContain('Reply T-002 · reply only');
     expect(terminal.frames[3]).toContain('Reply T-010 · resolves thread');
     expect(terminal.frames.at(-1)).toContain('Resolve after replying: 1 of 2');
@@ -595,8 +637,10 @@ describe('guided publish TUI', () => {
     const lines = terminal.frames[0].split('\n');
     const status = lines.find((line) => stripVTControlCharacters(line).includes('items selected'))!;
     const hints = lines.find((line) => stripVTControlCharacters(line).includes('↑↓/wheel navigate'))!;
+    const reply = lines.find((line) => line.includes('T-001'))!;
     expect(status).not.toContain('\u001b[2m');
     expect(hints).toContain('\u001b[2m');
+    expect(reply).toContain('\u001b[2m +resolve');
   });
 
   it('selects replies independently from findings', async () => {
@@ -697,6 +741,7 @@ describe('guided publish TUI', () => {
     expect(
       frame
         .split('\n')
+        .map((line) => line.slice(line.indexOf('│') + 1))
         .filter((line) => line.includes('segment'))
         .every((line) => !line.includes('…')),
     ).toBe(true);
@@ -830,6 +875,9 @@ describe('guided publish TUI', () => {
     });
     const selection = await runGuidedPublish(model, terminal);
     expect(terminal.frames[0]).toContain('Thread missing from bundle');
+    expect(terminal.frames[0]).not.toContain('Space toggle');
+    expect(terminal.frames[0]).not.toContain('r toggle resolution');
+    expect(stripVTControlCharacters(terminal.frames[0])).not.toMatch(/T-001 .*\+resolve/);
     expect(selection).toMatchObject({ replyIndexes: [2], resolveReplyIndexes: [2], checkpoint: false });
   });
 
@@ -869,6 +917,8 @@ describe('guided publish TUI', () => {
     expect(selection?.resolveReplyIndexes).toEqual([]);
     const frame = terminal.frames.at(-2)!;
     expect(frame).toContain('Reply T-001 · already resolved · reply only');
+    expect(frame).not.toContain('r toggle resolution');
+    expect(frame).not.toContain('+resolve');
     expect(frame).toContain('src/reply.ts · new line 21');
     expect(frame).toContain('In reply to @reviewer:');
     expect(stripVTControlCharacters(frame)).toContain('> • Original reviewer context with inline code.');

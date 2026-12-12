@@ -145,7 +145,7 @@ Revpack writes a local review bundle in `.revpack/`. The agent reads the discuss
 In `revpack publish`, use ↑ and ↓ or the mouse wheel to browse. Available items start selected. Press **Space** to defer an item or **a** to toggle a section.
 
 - **e** edits a finding or reply. **Ctrl+S** saves the draft locally, even if you later cancel publishing.
-- **r** switches between replying only and resolving the thread after posting. Choose `reply only` to leave the decision to the author. This choice lasts until you publish, cancel or refresh.
+- **r** switches between replying only and resolving the thread after posting. The list marks selected replies that will close a thread with `+resolve`. Choose `reply only` to leave the decision to the author. This choice lasts until you publish, cancel or refresh.
 - **Enter** shows the final selection. Press it again to publish, or **Esc** to go back.
 
 Guided Publish checks for new commits and changes to selected discussions before posting. If anything changed, you can refresh and review your choices again.

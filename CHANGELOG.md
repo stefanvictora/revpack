@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Guided Publish lets you press `r` on a reply to choose whether to resolve the thread after posting it in this run. Already resolved threads accept replies with resolution disabled.
+- Guided Publish lets you press `r` on a reply to choose whether to resolve the thread after posting it in this run. The list marks selected replies that will close a thread with `+resolve`. Already resolved threads accept replies with resolution disabled.
 - Bitbucket Cloud bundles include open and completed pull request tasks in `.revpack/tasks.md`, with related thread IDs when available.
 - Press `e` in Guided Publish to edit a finding or reply. The editor separates the draft from its code excerpt or quoted comment and keeps shortcuts at the bottom. Saved changes stay in the local draft, including when you defer the item or cancel publishing.
 - Guided Publish now supports mouse-wheel scrolling: the preview scrolls when the pointer is over it, while the selection list navigates when the pointer is over the list.
@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The README now starts with a Guided Publish demo and separate quick starts for local branches and remote reviews. The command reference covers provider credentials, draft editing and cleanup.
-- Guided Publish now gives the preview more horizontal space on modest-width terminals, leads finding rows with their extracted Markdown title, and sorts reply rows naturally by thread ID.
+- Guided Publish gives the preview more space, leads finding rows with their Markdown title and sorts replies naturally by thread ID. Keyboard hints adapt to the highlighted item and keep each key with its action when wrapping.
 - Thread Markdown now reconstructs Thread Context from local Git, falls back to context already embedded in normal provider thread responses, and reports unavailable history per thread instead of making additional provider requests or substituting current code.
 - Formal revpack reviews now use an internal Risk Inventory to compare the stated goal with existing behavior, check for duplicated capabilities or conflicting project decisions, and trace higher-risk changes across callers, documentation, and tests. Agents try to disprove each remaining finding before finishing and raise consequential questions about intent in a Review Note.
 - Review instructions now call out misleading source comments. Findings and replies share provider-specific formatting examples for code suggestions and coding-agent handovers, also available when following up on threads or pending drafts.
