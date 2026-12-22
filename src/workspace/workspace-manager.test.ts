@@ -292,6 +292,7 @@ describe('WorkspaceManager', () => {
       generation: { model: expect.any(String) },
     });
     expect(replies[1]).toMatchObject({ disposition: 'already_fixed', resolve: true });
+    expect(replies[1].body).toMatch(/\n\n- .+\n- /);
     expect(replies[1].generation).toBeUndefined();
   });
 
@@ -377,6 +378,7 @@ describe('WorkspaceManager', () => {
       expect(instructions).toContain('`.revpack/instructions/04-suggestions-and-agent-handover.md`');
       expect(instructions).not.toContain('🤖 Prompt for AI Agents');
     }
+    expect(repliesInstructions).toContain('`\\n\\n` before the first item');
     expect(suggestionsInstructions).toContain('#### 🤖 Prompt for AI Agents');
     expect(suggestionsInstructions).toContain('For GitHub, Bitbucket Cloud, and local reviews');
     expect(suggestionsInstructions).toContain('The fence stays plain `suggestion`');
@@ -1386,6 +1388,7 @@ describe('WorkspaceManager', () => {
         'utf-8',
       );
       expect(workflowInstructions).toContain('## Rerunning a review');
+      expect(workflowInstructions).toContain('blank line before a list');
       expect(workflowInstructions).toContain('`.revpack/instructions/04-suggestions-and-agent-handover.md`');
       expect(workflowInstructions).toContain(
         'Existing `replies.json`, `new-findings.json`, and `note.md` are pending, revisable drafts.',

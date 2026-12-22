@@ -14,6 +14,7 @@ import type {
 } from '../../core/types.js';
 import { AuthenticationError, ProviderError } from '../../core/errors.js';
 import { isRevpackAuthoredComment } from '../comment-attribution.js';
+import { bitbucketCommentContent } from './comment-markdown.js';
 
 interface BitbucketRequestOptions {
   method?: string;
@@ -167,7 +168,7 @@ export class BitbucketCloudProvider implements ReviewProvider {
 
   async postReply(ref: ReviewTargetRef, threadId: string, body: string): Promise<void> {
     await this.createComment(ref, {
-      content: { raw: body },
+      content: bitbucketCommentContent(body),
       parent: { id: Number(threadId) },
     });
   }
@@ -187,7 +188,7 @@ export class BitbucketCloudProvider implements ReviewProvider {
   }
 
   async createThread(ref: ReviewTargetRef, body: string, position?: NewThreadPosition): Promise<string> {
-    const payload: BitbucketCommentCreatePayload = { content: { raw: body } };
+    const payload: BitbucketCommentCreatePayload = { content: bitbucketCommentContent(body) };
     if (position) {
       const inline = this.buildInlinePosition(position);
       if (inline) payload.inline = inline;
@@ -197,14 +198,14 @@ export class BitbucketCloudProvider implements ReviewProvider {
   }
 
   async createNote(ref: ReviewTargetRef, body: string, _options?: { internal?: boolean }): Promise<string> {
-    const comment = await this.createComment(ref, { content: { raw: body } });
+    const comment = await this.createComment(ref, { content: bitbucketCommentContent(body) });
     return String(comment.id);
   }
 
   async updateNote(ref: ReviewTargetRef, noteId: string, body: string): Promise<void> {
     await this.request(this.commentPath(ref, noteId), {
       method: 'PUT',
-      body: { content: { raw: body } },
+      body: { content: bitbucketCommentContent(body) },
     });
   }
 
