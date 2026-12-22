@@ -1426,7 +1426,7 @@ export class WorkspaceManager {
       lines.push('');
     }
 
-    if (thread.position) {
+    if (thread.position && (thread.position.oldLine != null || thread.position.newLine != null)) {
       lines.push('## Thread Context');
       lines.push('');
       const contextPatch = thread.threadContext?.patch;
