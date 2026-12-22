@@ -18,7 +18,7 @@ import type {
 } from '../core/types.js';
 import { formatTargetKind } from '../core/display.js';
 import { formatTargetDisplayId } from '../providers/display.js';
-import { WorkspaceManager } from '../workspace/workspace-manager.js';
+import { type RemoveBundleOptions, WorkspaceManager } from '../workspace/workspace-manager.js';
 import { GitHelper } from '../workspace/git-helper.js';
 import { parsePatch } from '../workspace/patch-parser.js';
 import { extractDiffContext } from '../workspace/diff-context.js';
@@ -57,9 +57,8 @@ function matchesTarget(bundle: BundleState, ref: ReviewTargetRef): boolean {
 
 export type PrepareProgress = (message: string) => void;
 
-export interface PrepareOptions {
+export interface PrepareOptions extends RemoveBundleOptions {
   fresh?: boolean;
-  discardOutputs?: boolean;
   preservePendingOutputs?: boolean;
   onProgress?: PrepareProgress;
 }
@@ -111,10 +110,8 @@ export class ReviewOrchestrator {
     const progress = options?.onProgress;
 
     if (options?.fresh) {
-      await this.workspace.removeBundle();
-    }
-
-    if (options?.discardOutputs) {
+      await this.workspace.removeBundle(options);
+    } else if (options?.discardOutputs) {
       await this.workspace.discardOutputs();
     }
 
@@ -509,6 +506,9 @@ export class ReviewOrchestrator {
       return { branch: checkedOutBranch, target, clonedTo: clonedDir };
     }
 
+    // Checkout prepares a fresh bundle. Refuse before switching away from pending work.
+    await this.workspace.assertCanRemoveBundle();
+
     // Existing repo — fetch the source branch.
     let checkedOutBranch = target.sourceBranch;
     if (sourceRefspec) {
@@ -654,9 +654,18 @@ export class ReviewOrchestrator {
    * Snapshot current MR/PR state and write the checkpoint into the description body.
    */
   async publishCheckpoint(defaultRepo?: string): Promise<void> {
+    const bundle = await this.workspace.loadBundleState();
     const targetRef = await this.resolveRef(undefined, defaultRepo);
+    if (!bundle?.target.diffRefs.headSha || !matchesTarget(bundle, targetRef)) {
+      throw new Error('Run `revpack prepare` for the current review target before recording a checkpoint.');
+    }
 
     const [target, rawThreads, versions] = await this.loadReviewSnapshot(targetRef);
+    if (!sameCommitSha(bundle.target.diffRefs.headSha, target.diffRefs.headSha)) {
+      throw new Error(
+        'The review target changed. Checkpoint skipped. Run `revpack prepare` and review the new commits.',
+      );
+    }
 
     const allThreads = filterReviewThreads(rawThreads);
     const currentThreadsDigest = computeAggregateThreadsDigest(allThreads);

@@ -83,6 +83,27 @@ describe('prepare command', () => {
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('[state:open]'));
   });
 
+  it('only offers a discard prompt for interactive fresh prepares outside JSON mode', async () => {
+    const stdinTty = process.stdin.isTTY;
+    const stdoutTty = process.stdout.isTTY;
+    try {
+      process.stdin.isTTY = true;
+      process.stdout.isTTY = true;
+      await parsePrepare('--fresh');
+      expect(prepareMock.mock.lastCall?.[2].confirmDiscard).toBeTypeOf('function');
+      await parsePrepare('--fresh', '--json');
+      expect(prepareMock.mock.lastCall?.[2].confirmDiscard).toBeUndefined();
+      await parsePrepare();
+      expect(prepareMock.mock.lastCall?.[2].confirmDiscard).toBeUndefined();
+      process.stdout.isTTY = false;
+      await parsePrepare('--fresh');
+      expect(prepareMock.mock.lastCall?.[2].confirmDiscard).toBeUndefined();
+    } finally {
+      process.stdin.isTTY = stdinTty;
+      process.stdout.isTTY = stdoutTty;
+    }
+  });
+
   async function parsePrepare(...args: string[]): Promise<void> {
     const program = new Command();
     program.exitOverride();

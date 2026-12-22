@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import chalk from 'chalk';
-import type { NewFinding, PublishAttribution, PublishSelection, ReplyDraft } from '../../core/types.js';
+import type { BundleState, NewFinding, PublishAttribution, PublishSelection, ReplyDraft } from '../../core/types.js';
 import { sameCommitSha } from '../../core/commits.js';
 import { WorkspaceManager } from '../../workspace/workspace-manager.js';
 import { parsePatch } from '../../workspace/patch-parser.js';
@@ -202,6 +202,7 @@ async function publishReplies(opts: {
   if (entries.length === 0) return 0;
 
   let posted = 0;
+  let failures = 0;
   const ws = new WorkspaceManager(process.cwd());
   const remaining: ReplyEntry[] = [...entries];
   for (const entry of entries) {
@@ -237,6 +238,7 @@ async function publishReplies(opts: {
             publishedAt: new Date().toISOString(),
           });
         } catch (err) {
+          failures++;
           console.error(
             chalk.red(
               `    resolve failed: ${err instanceof Error ? err.message : String(err)} (resolve will not be retried)`,
@@ -245,11 +247,13 @@ async function publishReplies(opts: {
         }
       }
     } catch (err) {
+      failures++;
       console.error(chalk.red(`  ✗ ${entry.threadId}: ${err instanceof Error ? err.message : String(err)}`));
     }
   }
   await saveRepliesJson(repliesFile, remaining, { deleteWhenEmpty: usingDefaultRepliesFile });
   if (posted > 0) console.log(chalk.green(`${posted} replies published`));
+  if (failures) throw new Error(`${failures} reply or resolution action(s) failed. See the errors above.`);
   return posted;
 }
 
@@ -357,6 +361,7 @@ async function publishFindings(opts: { from?: string; dryRun?: boolean; noRefres
   const defaultRepo = await getRepoFromGit();
   const ws = new WorkspaceManager(process.cwd());
 
+  await requireCurrentBundle(orchestrator, await ws.loadBundleState());
   let published = 0;
   const remaining: NewFinding[] = [];
   for (const finding of findings) {
@@ -379,6 +384,8 @@ async function publishFindings(opts: { from?: string; dryRun?: boolean; noRefres
   }
   await saveFindings(resolvedPath, remaining, { deleteWhenEmpty: usingDefaultFindingsFile });
   if (published > 0) console.log(chalk.green(`${published}/${findings.length} findings published`));
+  if (remaining.length)
+    throw new Error(`${remaining.length} finding(s) failed to publish. Check the remaining drafts.`);
   return published;
 }
 
@@ -569,6 +576,14 @@ async function determineBundleFreshness(
     throw new Error('Could not determine the current review-target head. Nothing was published.');
   }
   return sameCommitSha(currentHeadSha, preparedHeadSha) ? 'current' : 'stale';
+}
+
+async function requireCurrentBundle(orchestrator: ReviewOrchestrator, bundle: BundleState | null): Promise<void> {
+  if (!bundle?.target.diffRefs.headSha) throw new Error('Run `revpack prepare` before publishing.');
+  const { repository, diffRefs } = bundle.target;
+  if ((await determineBundleFreshness(orchestrator, repository, diffRefs.headSha)) === 'stale') {
+    throw new Error('The review target changed. Run `revpack prepare` and review the updated diff before publishing.');
+  }
 }
 
 function toGuidedPublishModel(material: PublishMaterial): GuidedPublishModel {
@@ -794,6 +809,7 @@ async function publishAllPending(opts: { refresh?: boolean } = {}): Promise<void
   const material = await loadPublishMaterial(process.cwd());
   const orchestrator = await createOrchestrator();
   const repository = material.bundleState.target.repository;
+  if (hasSelectablePublishMaterial(material)) await requireCurrentBundle(orchestrator, material.bundleState);
   await executePreparedPublishPlan(
     material,
     selectAllPublishMaterial(material),

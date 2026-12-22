@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `clean` and `prepare --fresh` ask before discarding drafts in an interactive terminal. In scripts and JSON mode they stop unless you pass `--discard-outputs`. With pending drafts, `checkout` stops before switching branches.
 - Guided Publish now starts in interactive JetBrains terminals on Windows.
 - The README now starts with a Guided Publish demo and separate quick starts for local branches and remote reviews. The command reference covers provider credentials, draft editing and cleanup.
 - Guided Publish gives the preview more space, leads finding rows with their Markdown title and sorts replies naturally by thread ID. Keyboard hints adapt to the highlighted item and keep each key with its action when wrapping.
@@ -30,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `publish all` and `publish findings` stop if the prepared head changed. Checkpoints also verify the reviewed head before recording it. Failed batch findings, replies and resolutions now return a nonzero exit status.
 - Refreshing a bundle keeps thread numbers bound to their original discussions when threads disappear or change order. Prepare prevents pending replies from moving to a different review target.
 - Guided Publish rechecks selected discussions after confirmation and offers to refresh or cancel if they changed, even when the code is unchanged.
 - Bitbucket Cloud threads now include replies to replies in chronological order.
