@@ -639,11 +639,11 @@ describe('BitbucketCloudProvider review comments', () => {
     ]);
   });
 
-  it('maps a validated code link to a Thread Revision without fetching its diff', async () => {
+  it('maps a historical source..destination code link to a Thread Revision without fetching its diff', async () => {
     const baseSha = '0731551ad42031e97ee04a34c7fe40e3bd906833';
     const headSha = 'fb0aebbd3d5b858c6024745659c9f4211d186589';
     const codeLink =
-      `https://api.bitbucket.org/2.0/repositories/workspace/repo/diff/workspace/repo:${baseSha}..${headSha}` +
+      `https://api.bitbucket.org/2.0/repositories/workspace/repo/diff/workspace/repo:${headSha}..${baseSha}` +
       '?path=src/app.ts';
     const urls: string[] = [];
     installFetch((url) => {
@@ -668,6 +668,32 @@ describe('BitbucketCloudProvider review comments', () => {
     expect(thread.outdated).toBe(true);
     expect(thread.position).toMatchObject({ baseSha, headSha, startSha: baseSha, newLine: 2 });
     expect(thread.threadContext).toBeUndefined();
+  });
+
+  it('matches an abbreviated inline code link to the source and destination of the current PR', async () => {
+    const source = 'fb0aebbd3d5b858c6024745659c9f4211d186589';
+    const destination = '0731551ad42031e97ee04a34c7fe40e3bd906833';
+    const href =
+      'https://api.bitbucket.org/2.0/repositories/workspace/repo/diff/fb0aebbd3d5b..0731551ad420?path=values.yaml';
+    installFetch((url) =>
+      url.includes('/comments')
+        ? jsonResponse({
+            values: [comment({ inline: { path: 'values.yaml', to: 210 }, links: { code: { href } } })],
+          })
+        : jsonResponse(
+            pullRequest({ source: { commit: { hash: source } }, destination: { commit: { hash: destination } } }),
+          ),
+    );
+
+    const { diffRefs } = await provider.getTargetSnapshot(ref);
+    const [thread] = await provider.listAllThreads(ref);
+
+    expect(thread.position).toMatchObject({
+      newLine: 210,
+      headSha: diffRefs.headSha.slice(0, 12),
+      baseSha: diffRefs.baseSha.slice(0, 12),
+      startSha: diffRefs.startSha.slice(0, 12),
+    });
   });
 
   it('does not follow code links outside the configured Bitbucket API repository', async () => {
