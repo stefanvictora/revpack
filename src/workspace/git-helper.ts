@@ -226,7 +226,7 @@ export class GitHelper {
   async fetchBranch(
     branch: string,
     remote = 'origin',
-    options?: { depth?: number; unshallow?: boolean; noTags?: boolean; progress?: boolean },
+    options?: { depth?: number; deepen?: number; unshallow?: boolean; noTags?: boolean; progress?: boolean },
   ): Promise<void> {
     // --unshallow is only valid in a shallow repo; fall back to a plain fetch otherwise.
     if (options?.unshallow && !(await this.isShallow())) {
@@ -386,13 +386,14 @@ export class GitHelper {
   private buildFetchArgs(
     remote: string,
     ref?: string,
-    options?: { depth?: number; unshallow?: boolean; noTags?: boolean },
+    options?: { depth?: number; deepen?: number; unshallow?: boolean; noTags?: boolean },
     progress = false,
   ): string[] {
     return [
       'fetch',
       ...(progress ? ['--progress'] : []),
       ...(options?.noTags ? ['--no-tags'] : []),
+      ...(options?.deepen ? [`--deepen=${options.deepen}`] : []),
       ...(options?.unshallow ? ['--unshallow'] : options?.depth ? [`--depth=${options.depth}`] : []),
       remote,
       ...(ref ? [ref] : []),

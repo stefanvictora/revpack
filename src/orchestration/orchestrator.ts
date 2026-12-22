@@ -799,12 +799,39 @@ export class ReviewOrchestrator {
     }
 
     try {
-      await this.ensureCommitsAvailableForDiff(target, baseSha, headSha, progress);
-      return await this.git.diffForReview(baseSha, headSha);
+      return await this.revisionPatch(target, baseSha, headSha, progress);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw this.localPatchFailure(baseSha, headSha, message);
     }
+  }
+
+  private async revisionPatch(
+    target: ReviewTarget,
+    baseSha: string,
+    headSha: string,
+    progress?: PrepareProgress,
+  ): Promise<string> {
+    await this.ensureCommitsAvailableForDiff(target, baseSha, headSha, progress);
+    if (!this.provider.diffFromMergeBase) return this.git.diffForReview(baseSha, headSha);
+
+    // Both tips can exist in a shallow clone without any history connecting them.
+    let ancestor = await this.git.mergeBase(baseSha, headSha).catch(() => null);
+    for (const depth of [{ deepen: 64 }, { unshallow: true }]) {
+      if (ancestor || !(await this.git.isShallow())) break;
+      progress?.('Fetching branch history to find the pull request merge base.');
+      const options = { ...depth, noTags: true, progress: !!progress };
+      const baseRemote = this.checkoutRemote(target);
+      // The PR ref lives in the base repository even if the fork branch is gone.
+      const prRef = this.provider.getSourceRefspec?.(target);
+      const sourceRemote =
+        !prRef && target.headRepository ? this.provider.getCloneUrl(target.headRepository) : baseRemote;
+      await this.git.fetchBranch(prRef ?? target.sourceBranch, sourceRemote, options);
+      await this.git.fetchBranch(target.targetBranch, baseRemote, options);
+      ancestor = await this.git.mergeBase(baseSha, headSha).catch(() => null);
+    }
+    if (!ancestor) throw new Error('Could not find a common ancestor for the pull request commits.');
+    return this.git.diffForReview(ancestor, headSha);
   }
 
   private async resolveThreadContexts(
@@ -867,8 +894,7 @@ export class ReviewOrchestrator {
     headSha: string,
   ): Promise<string | null> {
     try {
-      await this.ensureCommitsAvailableForDiff(target, baseSha, headSha);
-      const patch = await this.git.diffForReview(baseSha, headSha);
+      const patch = await this.revisionPatch(target, baseSha, headSha);
       return patch.trim() ? patch : null;
     } catch {
       return null;
@@ -1017,7 +1043,12 @@ export class ReviewOrchestrator {
 
     for (const remote of remotes) {
       try {
-        await this.git.fetch(remote, { depth: 1, noTags: true, progress: reportFetch });
+        // A depth-1 retry would cut the history already used for the PR diff.
+        await this.git.fetch(remote, {
+          ...(this.provider.diffFromMergeBase ? {} : { depth: 1 }),
+          noTags: true,
+          progress: reportFetch,
+        });
       } catch (err) {
         fetchErrors.push(`git fetch ${remote}: ${err instanceof Error ? err.message : String(err)}`);
       }

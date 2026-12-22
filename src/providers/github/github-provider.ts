@@ -33,6 +33,7 @@ interface GitHubEndpoints {
 
 export class GitHubProvider implements ReviewProvider {
   readonly providerType = 'github' as const;
+  readonly diffFromMergeBase = true;
   private readonly apiBaseUrl: string;
   private readonly webBaseUrl: string;
   private readonly graphqlUrl: string;

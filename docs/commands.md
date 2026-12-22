@@ -40,6 +40,7 @@ Behavior:
 - To prevent replies from moving to another review target, prepare stops if you switch targets with pending replies. Publish them first or move `.revpack/outputs/replies.json` aside. Use `--discard-outputs` only if you intend to clear all pending outputs.
 - Resolved review threads are exported to `.revpack/resolved-threads/` as context and can still receive replies by `T-NNN` ID.
 - Bitbucket Cloud threads include nested replies in chronological order. When the PR has tasks, `.revpack/tasks.md` lists open and completed tasks with related comment and thread IDs where available. Tasks are read-only context and stay separate from the description and checkpoint comparisons. If the task request fails, prepare removes the previous list and flags the missing context in `.revpack/CONTEXT.md`.
+- GitHub and Bitbucket Cloud PR diffs use the merge base of the source and destination commits. In shallow clones, prepare fetches more history when Git cannot find that common ancestor. For long-running branches this can require the full history.
 - Positional thread Markdown reconstructs Thread Context from local Git. If the normal thread response already includes provider-rendered context, revpack keeps it only as a fallback; it does not make additional provider requests for historical patches. If neither local history nor embedded context is available, only the affected thread says so; inspect the checked-out source or `.revpack/diffs/latest.patch` for current code.
 
 Local mode:
