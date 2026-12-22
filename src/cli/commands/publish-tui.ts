@@ -403,7 +403,6 @@ interface SelectionState {
   summary: boolean;
   note: boolean;
   checkpoint: boolean;
-  checkpointExplicit: boolean;
 }
 
 type FocusTarget =
@@ -419,8 +418,7 @@ function initialSelection(model: GuidedPublishModel): SelectionState {
     replyIndexes: new Set(model.replies.filter((reply) => !reply.missing).map((reply) => reply.index)),
     summary: model.summary.state === 'pending' || model.summary.state === 'modified since publish',
     note: model.note.content.trim().length > 0,
-    checkpoint: model.checkpoint.state !== 'current' && !model.replies.some((reply) => reply.missing),
-    checkpointExplicit: false,
+    checkpoint: false,
   };
 }
 
@@ -473,10 +471,14 @@ function joinWithAnd(values: readonly string[]): string {
   return `${values.slice(0, -1).join(', ')} and ${values.at(-1)}`;
 }
 
+function checkpointLabel(model: GuidedPublishModel): string {
+  return `Mark ${model.checkpoint.targetHeadSha.slice(0, 8) || 'this commit'} as reviewed`;
+}
+
 function checkpointWarning(model: GuidedPublishModel, selection: SelectionState): string | null {
   const drafts = deferredDraftCount(model, selection);
   const documents = unpublishedDocuments(model, selection);
-  if (!selection.checkpoint || !selection.checkpointExplicit || (drafts === 0 && documents.length === 0)) return null;
+  if (!selection.checkpoint || (drafts === 0 && documents.length === 0)) return null;
   if (documents.length === 0) {
     return `Warning: the checkpoint will be recorded while ${drafts} ${
       drafts === 1 ? 'draft remains' : 'drafts remain'
@@ -703,6 +705,7 @@ function renderPreview(
         `Target head: ${model.checkpoint.targetHeadSha ? model.checkpoint.targetHeadSha.slice(0, 8) : '<unknown>'}`,
         width,
       ),
+      ...wrapText('Future incremental reviews start from this commit.', width),
       ...wrapText(`Current state: ${state}`, width),
       ...wrapText(`Drafts remaining: ${drafts}`, width),
       ...(documents.length > 0 ? wrapText(`Unpublished documents: ${joinWithAnd(documents)}`, width) : []),
@@ -929,8 +932,8 @@ function selectionMaterialLines(
     ),
     dimWhenDisabled(
       boldWhenFocused(
-        ` ${focusMarker(focus?.kind === 'checkpoint')}${selection.checkpoint ? '[x]' : '[ ]'} Checkpoint — ${
-          checkpointDue ? (model.checkpoint.state === 'none' ? 'not recorded' : 'needs update') : 'current'
+        ` ${focusMarker(focus?.kind === 'checkpoint')}${selection.checkpoint ? '[x]' : '[ ]'} ${
+          checkpointDue ? checkpointLabel(model) : 'Checkpoint — current'
         }`,
         focus?.kind === 'checkpoint',
       ),
@@ -996,7 +999,7 @@ function renderConfirmation(model: GuidedPublishModel, selection: SelectionState
   }
   if (selection.summary) items.push('Summary');
   if (selection.note) items.push('Review note');
-  if (selection.checkpoint) items.push('Checkpoint');
+  if (selection.checkpoint) items.push(`Checkpoint — ${checkpointLabel(model)}`);
   if (selection.replyIndexes.size) {
     const count = model.replies.filter(({ index, value }) => selection.replyIndexes.has(index) && value.resolve).length;
     items.push(`Resolve after replying: ${count} of ${selection.replyIndexes.size}`);
@@ -1047,9 +1050,6 @@ function toggleGroup(model: GuidedPublishModel, selection: SelectionState, group
       if (summarySelectable) selection.summary = true;
       if (noteSelectable) selection.note = true;
     }
-  } else {
-    selection.checkpoint = !selection.checkpoint;
-    selection.checkpointExplicit = selection.checkpoint;
   }
 }
 
@@ -1068,7 +1068,6 @@ function toggleFocused(selection: SelectionState, focus: FocusTarget): void {
     if (!selection.note) selection.checkpoint = false;
   } else if (focus.kind === 'checkpoint') {
     selection.checkpoint = !selection.checkpoint;
-    selection.checkpointExplicit = selection.checkpoint;
   }
 }
 

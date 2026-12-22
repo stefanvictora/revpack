@@ -314,7 +314,7 @@ describe('guided publish TUI', () => {
     ]);
   });
 
-  it('starts with every pending item and a due checkpoint selected', async () => {
+  it('selects pending drafts and leaves the checkpoint off until explicitly selected', async () => {
     const terminal = new FakeTerminal(['enter', 'enter']);
 
     const selection = await runGuidedPublish(guidedModel(), terminal);
@@ -325,8 +325,45 @@ describe('guided publish TUI', () => {
       resolveReplyIndexes: [3],
       summary: true,
       note: true,
-      checkpoint: true,
+      checkpoint: false,
     });
+    expect(terminal.frames[0]).toContain('[ ] Mark 12345678 as reviewed');
+    expect(terminal.frames.at(-1)).not.toContain('Checkpoint');
+  });
+
+  it('selects a modified summary without selecting a checkpoint when the head is unknown', async () => {
+    const model = guidedModel({
+      summary: { state: 'modified since publish', content: 'Updated summary' },
+      checkpoint: { state: 'unknown', targetHeadSha: '' },
+    });
+    const terminal = new FakeTerminal(['enter', 'enter']);
+    const selection = await runGuidedPublish(model, terminal);
+    expect(terminal.frames[0]).toContain('[ ] Mark this commit as reviewed');
+    expect(selection).toMatchObject({ summary: true, checkpoint: false });
+  });
+
+  it('keeps the checkpoint off when publishing a reply after a fix', async () => {
+    const model = guidedModel({ findings: [], summary: { state: 'empty', content: '' }, note: { content: '' } });
+    const selection = await runGuidedPublish(model, new FakeTerminal(['enter', 'enter']));
+    expect(selection).toMatchObject({ replyIndexes: [3], checkpoint: false });
+  });
+
+  it('can mark a commit reviewed with no findings or other drafts', async () => {
+    const model = guidedModel({
+      findings: [],
+      replies: [],
+      summary: { state: 'empty', content: '' },
+      note: { content: '' },
+      checkpoint: { state: 'none', targetHeadSha: 'abcdef123456' },
+    });
+    const terminal = new FakeTerminal(['toggle-group', 'space', 'enter', 'enter']);
+    const selection = await runGuidedPublish(model, terminal);
+
+    expect(terminal.frames[0]).toContain('> [ ] Mark abcdef12 as reviewed');
+    expect(terminal.frames[1]).toContain('> [ ] Mark abcdef12 as reviewed');
+    expect(terminal.frames[2]).toContain('> [x] Mark abcdef12 as reviewed');
+    expect(terminal.frames.at(-1)).toContain('Checkpoint — Mark abcdef12 as reviewed');
+    expect(selection?.checkpoint).toBe(true);
   });
 
   it('keeps navigation together and shows actions for the focused item', async () => {
@@ -434,7 +471,7 @@ describe('guided publish TUI', () => {
     expect(terminal.frames[0]).toContain('[ ] Checkpoint — current');
   });
 
-  it('toggles one finding, shows a mixed section, and turns checkpoint off', async () => {
+  it('toggles one finding and shows a mixed section', async () => {
     const terminal = new FakeTerminal(['space', 'enter', 'enter']);
 
     const selection = await runGuidedPublish(guidedModel(), terminal);
@@ -473,7 +510,7 @@ describe('guided publish TUI', () => {
     expect(listLines).toContain('New findings — 2/2 selected');
     expect(listLines).toContain('Thread replies — 1/1 selected');
     expect(listLines).toContain('Overview — 2/2 selected');
-    expect(listLines).toContain('Review state — 1/1 selected');
+    expect(listLines).toContain('Review state — 0/1 selected');
     for (const heading of ['Thread replies —', 'Overview —', 'Review state —']) {
       const index = listLines.findIndex((line) => line.startsWith(heading));
       expect(listLines[index - 1]).toBe('');
@@ -553,7 +590,7 @@ describe('guided publish TUI', () => {
       ['T-001', 7],
       ['Summary —', 7],
       ['Review note —', 7],
-      ['Checkpoint —', 7],
+      ['Mark 12345678 as reviewed', 7],
     ] as const) {
       const columns = terminal.frames.map((frame) =>
         stripVTControlCharacters(frame)
@@ -653,12 +690,14 @@ describe('guided publish TUI', () => {
     expect(selection?.checkpoint).toBe(false);
   });
 
-  it('does not automatically re-enable checkpoint after material is reselected', async () => {
-    const terminal = new FakeTerminal(['space', 'space', 'enter', 'enter']);
+  it('turns the checkpoint off when a draft is deferred and keeps it off on reselection', async () => {
+    const model = guidedModel({ findings: [], replies: [], summary: { state: 'empty', content: '' } });
+    const terminal = new FakeTerminal(['down', 'space', 'up', 'space', 'space', 'enter', 'enter']);
 
-    const selection = await runGuidedPublish(guidedModel(), terminal);
+    const selection = await runGuidedPublish(model, terminal);
 
-    expect(selection?.findingIndexes).toEqual([4, 9]);
+    expect(terminal.frames[2]).toContain('[x] Mark 12345678 as reviewed');
+    expect(selection?.note).toBe(true);
     expect(selection?.checkpoint).toBe(false);
   });
 
@@ -1134,12 +1173,13 @@ describe('guided publish TUI', () => {
   });
 
   it('keeps an unselected checkpoint preview independent of publish state', async () => {
-    const terminal = new FakeTerminal(['down', 'down', 'down', 'down', 'down', 'space', 'escape']);
+    const terminal = new FakeTerminal(['down', 'down', 'down', 'down', 'down', 'escape']);
 
     await runGuidedPublish(guidedModel(), terminal);
 
     const frame = terminal.frames.at(-1)!;
     expect(frame).toContain('Checkpoint');
+    expect(frame).toContain('Future incremental reviews start from this commit.');
     expect(frame).toContain('Current state: needs update');
     expect(frame).not.toContain('Checkpoint — will not be recorded');
     expect(frame).not.toContain('The current review state will not be recorded.');
