@@ -138,7 +138,7 @@ Revpack writes a local review bundle in `.revpack/`. The agent reads the discuss
 </details>
 
 > [!WARNING]
-> `revpack clean` deletes the entire bundle, including local review history. It stops if drafts are pending. Use `revpack clean --discard-outputs` to discard them too. Remote comments and checkpoints remain in place.
+> `revpack clean` deletes the entire bundle, including local review history. With pending drafts, `clean` and `prepare --fresh` ask for confirmation in a terminal. Press **Enter** to keep your drafts. Use `--discard-outputs` to discard them without a prompt. Remote comments and checkpoints remain in place.
 
 ## Publishing
 

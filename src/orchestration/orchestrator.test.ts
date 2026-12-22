@@ -1352,7 +1352,13 @@ describe('ReviewOrchestrator', () => {
       await expect(orchestrator.prepare('!42', 'group/project', { fresh: true })).rejects.toThrow('--discard-outputs');
       expect(await fs.readFile(draft, 'utf8')).toBe(body);
 
-      await orchestrator.prepare('!42', 'group/project', { fresh: true, discardOutputs: true });
+      const confirmDiscard = vi.fn().mockResolvedValue(false);
+      await expect(orchestrator.prepare('!42', 'group/project', { fresh: true, confirmDiscard })).rejects.toThrow(
+        'Cancelled',
+      );
+      expect(await fs.readFile(draft, 'utf8')).toBe(body);
+      await orchestrator.prepare('!42', 'group/project', { fresh: true, discardOutputs: true, confirmDiscard });
+      expect(confirmDiscard).toHaveBeenCalledTimes(1);
       await expect(fs.stat(draft)).rejects.toMatchObject({ code: 'ENOENT' });
     });
 
@@ -1365,9 +1371,9 @@ describe('ReviewOrchestrator', () => {
       await ws.writeOutput('note.md', '  ');
       await ws.writeOutput('replies.json', ' [ ] ');
       await ws.writeOutput('new-findings.json', '[]');
-      await ws.assertNoPendingOutputs();
+      await ws.assertCanRemoveBundle();
       await ws.writeOutput('summary.md', 'Edited');
-      await expect(ws.assertNoPendingOutputs()).rejects.toThrow('summary.md');
+      await expect(ws.assertCanRemoveBundle()).rejects.toThrow('summary.md');
     });
 
     it('--fresh removes bundle and starts clean', async () => {

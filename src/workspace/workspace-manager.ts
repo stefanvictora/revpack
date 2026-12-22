@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import Handlebars from 'handlebars';
 import type {
   BundleLocal,
@@ -40,6 +41,17 @@ import { sanitizeDescriptionForAgent } from './checkpoint.js';
  * Map from provider thread ID to stable T-NNN short ID, including reserved IDs.
  */
 export type ThreadIndex = Map<string, string>;
+
+interface PendingOutput {
+  name: string;
+  count?: number;
+  hash: string;
+}
+
+export interface RemoveBundleOptions {
+  discardOutputs?: boolean;
+  confirmDiscard?: (pending: readonly PendingOutput[]) => Promise<boolean>;
+}
 
 const OUTPUT_FILENAMES = ['replies.json', 'new-findings.json', 'summary.md', 'note.md', 'review.md'] as const;
 const DEFAULT_REVIEW_NOTE_PATH = '.revpack/outputs/note.md';
@@ -487,8 +499,8 @@ export class WorkspaceManager {
   }
 
   /** Check the draft files even if bundle.json is missing or damaged. */
-  async assertNoPendingOutputs(): Promise<void> {
-    const pending: string[] = [];
+  private async pendingOutputs(): Promise<PendingOutput[]> {
+    const pending: PendingOutput[] = [];
     for (const name of OUTPUT_FILENAMES) {
       let content: string;
       try {
@@ -498,30 +510,47 @@ export class WorkspaceManager {
         throw new WorkspaceError(`Cannot check pending outputs because ${name} could not be read.`);
       }
       if (!content.trim()) continue;
+      const hash = computeContentHash(content);
       if (name === 'summary.md') {
         const published = (await this.loadBundleState())?.outputs?.summary?.lastPublishedHash;
-        if (published === computeContentHash(content)) continue;
+        if (published === hash) continue;
       }
+      let count: number | undefined;
       if (name.endsWith('.json')) {
         try {
           const drafts: unknown = JSON.parse(content);
-          if (Array.isArray(drafts) && drafts.length === 0) continue;
+          if (Array.isArray(drafts)) {
+            if (drafts.length === 0) continue;
+            count = drafts.length;
+          }
         } catch {
           // A partially written draft still needs protection.
         }
       }
-      pending.push(name);
+      pending.push({ name, count, hash });
     }
-    if (pending.length) {
+    return pending;
+  }
+
+  async assertCanRemoveBundle({ discardOutputs, confirmDiscard }: RemoveBundleOptions = {}): Promise<void> {
+    if (discardOutputs) return;
+    const pending = await this.pendingOutputs();
+    if (!pending.length) return;
+    if (!confirmDiscard) {
       throw new WorkspaceError(
-        `Pending outputs would be deleted: ${pending.join(', ')}. ` +
+        `Pending outputs would be deleted: ${pending.map((draft) => draft.name).join(', ')}. ` +
           'Publish or save them first. To discard them, use `revpack clean --discard-outputs` or `revpack prepare --fresh --discard-outputs`.',
       );
     }
+    if (!(await confirmDiscard(pending))) throw new WorkspaceError('Cancelled. Kept .revpack/ and its drafts.');
+    // An agent may have edited a draft while the prompt was open.
+    if (!isDeepStrictEqual(pending, await this.pendingOutputs())) {
+      throw new WorkspaceError('Drafts changed during confirmation. Review them and try again.');
+    }
   }
 
-  async removeBundle(options?: { discardOutputs?: boolean }): Promise<void> {
-    if (!options?.discardOutputs) await this.assertNoPendingOutputs();
+  async removeBundle(options?: RemoveBundleOptions): Promise<void> {
+    await this.assertCanRemoveBundle(options);
     await fs.rm(this.baseDir, { recursive: true, force: true });
   }
 

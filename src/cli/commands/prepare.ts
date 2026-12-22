@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import chalk from 'chalk';
 import { formatTargetKind } from '../../core/display.js';
 import { formatTargetDisplayId } from '../../providers/display.js';
+import { discardPrompt } from '../confirm-discard.js';
 import { createLocalOrchestrator, createOrchestrator, getRepoFromGit, handleError, outputJson } from '../helpers.js';
 import { formatGuidanceLine } from '../output.js';
 import { getTargetStateColor } from '../target-state.js';
@@ -13,7 +14,7 @@ export function registerPrepareCommand(program: Command): void {
     .option('--json', 'Output as JSON')
     .option('--local', 'Prepare a local Git review bundle instead of a PR/MR bundle')
     .option('--fresh', 'Delete existing bundle and prepare from scratch')
-    .option('--discard-outputs', 'Clear pending outputs before preparing')
+    .option('--discard-outputs', 'Clear pending drafts without asking before preparing')
     .action(
       async (
         ref: string | undefined,
@@ -29,6 +30,7 @@ export function registerPrepareCommand(program: Command): void {
           const result = await orchestrator.prepare(opts.local ? undefined : ref, defaultRepo, {
             fresh: opts.fresh,
             discardOutputs: opts.discardOutputs,
+            confirmDiscard: opts.fresh && !opts.json ? discardPrompt() : undefined,
             onProgress,
           });
 

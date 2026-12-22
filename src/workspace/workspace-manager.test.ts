@@ -731,6 +731,24 @@ describe('WorkspaceManager', () => {
     expect(await fileExists(file)).toBe(true);
   });
 
+  it('protects a malformed queue even when its JSON value has zero length', async () => {
+    await createBundle(manager, makeTarget(), [], []);
+    const file = await manager.writeOutput('replies.json', '""');
+    await expect(manager.removeBundle()).rejects.toThrow('replies.json');
+    expect(await fs.readFile(file, 'utf8')).toBe('""');
+  });
+
+  it('keeps new edits made while waiting for confirmation even if the draft count stays the same', async () => {
+    await createBundle(manager, makeTarget(), [], []);
+    const file = await manager.writeOutput('replies.json', '[{"body":"Original"}]');
+    const confirmDiscard = async () => {
+      await fs.writeFile(file, '[{"body":"Updated"}]');
+      return true;
+    };
+    await expect(manager.removeBundle({ confirmDiscard })).rejects.toThrow('Drafts changed');
+    expect(await fs.readFile(file, 'utf8')).toContain('Updated');
+  });
+
   it('removeBundle removes entire directory', async () => {
     await createBundle(manager, makeTarget(), [makeThread()]);
 
