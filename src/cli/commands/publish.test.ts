@@ -180,7 +180,9 @@ describe('publish command internals', () => {
     };
     vi.mocked(createOrchestrator).mockResolvedValue(orchestrator as never);
 
-    await expect(__testing.publishReplies({ from: repliesPath })).resolves.toBe(0);
+    await expect(__testing.publishReplies({ from: repliesPath })).rejects.toThrow(
+      '1 reply or resolution action(s) failed',
+    );
 
     await expect(fs.readFile(repliesPath, 'utf-8').then(JSON.parse)).resolves.toEqual(entries);
     expect(orchestrator.resolveThread).not.toHaveBeenCalled();
@@ -1248,6 +1250,43 @@ describe('publish command internals', () => {
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Bundle refreshed.'));
   });
 
+  it.each(['all', 'findings'])('rejects stale publish %s before the first write and keeps drafts', async (command) => {
+    await writeBundleState('bitbucket-cloud');
+    await writeValidFindingBundle();
+    const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'new-head' } }),
+      publishFinding: vi.fn(),
+      publishCheckpoint: vi.fn(),
+    };
+    vi.mocked(createOrchestrator).mockResolvedValue(orchestrator as never);
+    const program = new Command();
+    registerPublishCommand(program);
+    await program.parseAsync(['publish', '--no-refresh', command], { from: 'user' });
+    expect(handleError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('review target changed') }),
+    );
+    expect(orchestrator.publishFinding).not.toHaveBeenCalled();
+    expect(orchestrator.publishCheckpoint).not.toHaveBeenCalled();
+    expect((await loadPublishMaterial(tmpDir)).findings).toHaveLength(1);
+  });
+
+  it('reports a nonzero command failure and keeps rejected findings for correction', async () => {
+    await writeBundleState('bitbucket-cloud');
+    await writeValidFindingBundle();
+    const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
+      publishFinding: vi.fn().mockRejectedValue(new Error('Invalid anchor')),
+    };
+    vi.mocked(createOrchestrator).mockResolvedValue(orchestrator as never);
+    const program = new Command();
+    registerPublishCommand(program);
+    await program.parseAsync(['publish', 'findings'], { from: 'user' });
+    expect(handleError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('1 finding(s) failed') }),
+    );
+    expect((await loadPublishMaterial(tmpDir)).findings).toHaveLength(1);
+  });
+
   it('publishes all Bitbucket outputs through individual non-GitHub operations', async () => {
     await writeBundleState('bitbucket-cloud');
     await writeValidFindingBundle();
@@ -1269,7 +1308,7 @@ describe('publish command internals', () => {
       publishReviewBatch: vi.fn().mockResolvedValue({ created: true }),
       open: vi.fn().mockResolvedValue({
         description: 'Existing description',
-        diffRefs: { headSha: 'live-head-sha' },
+        diffRefs: { headSha: 'head-sha' },
       }),
       updateDescription: vi.fn().mockResolvedValue(undefined),
       publishReview: vi.fn().mockResolvedValue({ created: true, noteId: 'note-1' }),
@@ -1308,6 +1347,7 @@ describe('publish command internals', () => {
     );
 
     const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
       workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
       publishReply: vi.fn().mockResolvedValue(undefined),
       publishFinding: vi.fn(),
@@ -1352,6 +1392,7 @@ describe('publish command internals', () => {
       'utf-8',
     );
     const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
       workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
       publishReply: vi.fn().mockResolvedValue(undefined),
       prepare: vi.fn().mockResolvedValue(undefined),
@@ -1387,6 +1428,7 @@ describe('publish command internals', () => {
       'utf-8',
     );
     const orchestrator = {
+      open: vi.fn().mockResolvedValue({ diffRefs: { headSha: 'head-sha' } }),
       workspace: { appendPublishedAction: vi.fn().mockResolvedValue(true) },
       publishReply: vi.fn().mockResolvedValue(undefined),
       prepare: vi.fn(),
@@ -1436,7 +1478,10 @@ describe('publish command internals', () => {
     await fs.writeFile(path.join(tmpDir, '.revpack', 'outputs', 'summary.md'), 'Generated summary', 'utf-8');
 
     const orchestrator = {
-      open: vi.fn().mockRejectedValue(new Error('provider unavailable')),
+      open: vi
+        .fn()
+        .mockResolvedValueOnce({ diffRefs: { headSha: 'head-sha' } })
+        .mockRejectedValue(new Error('provider unavailable')),
       updateDescription: vi.fn(),
       publishReview: vi.fn(),
       publishCheckpoint: vi.fn(),
@@ -1447,7 +1492,7 @@ describe('publish command internals', () => {
       '1 selected publish action(s) failed; see the report above.',
     );
 
-    expect(orchestrator.open).toHaveBeenCalledTimes(1);
+    expect(orchestrator.open).toHaveBeenCalledTimes(2);
     expect(orchestrator.updateDescription).not.toHaveBeenCalled();
     expect(orchestrator.publishReview).not.toHaveBeenCalled();
     expect(orchestrator.publishCheckpoint).not.toHaveBeenCalled();

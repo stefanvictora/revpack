@@ -3302,6 +3302,17 @@ describe('ReviewOrchestrator', () => {
   // ─── advanceCheckpoint description handling ────────────
 
   describe('advanceCheckpoint description handling', () => {
+    it('never checkpoints a newer head that appeared after prepare', async () => {
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      await orchestrator.prepare('!42', 'group/project');
+      vi.mocked(mockProvider.getTargetSnapshot).mockResolvedValue({
+        ...mockTarget,
+        diffRefs: { ...mockTarget.diffRefs, headSha: 'new-head' },
+      });
+      await expect(orchestrator.publishCheckpoint('group/project')).rejects.toThrow('Checkpoint skipped');
+      expect(mockProvider.updateDescription).not.toHaveBeenCalled();
+    });
+
     it('includes actual description content in checkpoint digest', async () => {
       const descriptionWithContent = 'This MR adds authentication support.\n\nFixes #123.';
       (mockProvider.getTargetSnapshot as ReturnType<typeof vi.fn>).mockResolvedValue({

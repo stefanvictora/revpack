@@ -655,9 +655,18 @@ export class ReviewOrchestrator {
    * Snapshot current MR/PR state and write the checkpoint into the description body.
    */
   async publishCheckpoint(defaultRepo?: string): Promise<void> {
+    const bundle = await this.workspace.loadBundleState();
     const targetRef = await this.resolveRef(undefined, defaultRepo);
+    if (!bundle?.target.diffRefs.headSha || !matchesTarget(bundle, targetRef)) {
+      throw new Error('Run `revpack prepare` for the current review target before recording a checkpoint.');
+    }
 
     const [target, rawThreads, versions] = await this.loadReviewSnapshot(targetRef);
+    if (!sameCommitSha(bundle.target.diffRefs.headSha, target.diffRefs.headSha)) {
+      throw new Error(
+        'The review target changed. Checkpoint skipped. Run `revpack prepare` and review the new commits.',
+      );
+    }
 
     const allThreads = filterReviewThreads(rawThreads);
     const currentThreadsDigest = computeAggregateThreadsDigest(allThreads);

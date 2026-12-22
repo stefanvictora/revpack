@@ -107,6 +107,8 @@ revpack publish replies T-001
 
 Explicit publish subcommands skip the interactive selection screen. `revpack publish all` sends all pending outputs. Use `revpack publish findings --dry-run` to preview line comments without posting, or `revpack publish replies T-001` to post a single draft reply. When publishing individual outputs, publish the checkpoint last so it records the resulting review state.
 
+`publish all` and `publish findings` check the prepared head before sending material. If the head changed, update your checkout, run `revpack prepare` and review the new diff and drafts. Checkpoint publication checks the head again, including after a batch. Comments already posted remain published if this check fails. Failed findings, replies and resolutions produce a nonzero exit status.
+
 After publishing, revpack refreshes the bundle by default so the new provider comments are reflected locally.
 This publish-triggered refresh preserves other pending output files; run `revpack prepare` explicitly when you want stale replies pruned against the latest thread state. Replies to resolved threads are preserved as long as the provider still returns the thread.
 Missing default queue files such as `.revpack/outputs/replies.json` and `.revpack/outputs/new-findings.json` are treated as having no pending items.
