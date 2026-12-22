@@ -111,10 +111,8 @@ export class ReviewOrchestrator {
     const progress = options?.onProgress;
 
     if (options?.fresh) {
-      await this.workspace.removeBundle();
-    }
-
-    if (options?.discardOutputs) {
+      await this.workspace.removeBundle({ discardOutputs: options.discardOutputs });
+    } else if (options?.discardOutputs) {
       await this.workspace.discardOutputs();
     }
 
@@ -508,6 +506,9 @@ export class ReviewOrchestrator {
 
       return { branch: checkedOutBranch, target, clonedTo: clonedDir };
     }
+
+    // Checkout prepares a fresh bundle. Refuse before switching away from pending work.
+    await this.workspace.assertNoPendingOutputs();
 
     // Existing repo — fetch the source branch.
     let checkedOutBranch = target.sourceBranch;

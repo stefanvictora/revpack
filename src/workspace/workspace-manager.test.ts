@@ -724,6 +724,13 @@ describe('WorkspaceManager', () => {
     expect(pruned).toBe(0);
   });
 
+  it('refuses removal if a draft cannot be read', async () => {
+    const file = path.join(manager.bundlePath, 'outputs', 'note.md');
+    await fs.mkdir(file, { recursive: true });
+    await expect(manager.removeBundle()).rejects.toThrow('note.md could not be read');
+    expect(await fileExists(file)).toBe(true);
+  });
+
   it('removeBundle removes entire directory', async () => {
     await createBundle(manager, makeTarget(), [makeThread()]);
 

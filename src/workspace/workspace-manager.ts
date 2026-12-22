@@ -486,15 +486,43 @@ export class WorkspaceManager {
     }
   }
 
-  /**
-   * Remove the entire bundle directory (.revpack/).
-   */
-  async removeBundle(): Promise<void> {
-    try {
-      await fs.rm(this.baseDir, { recursive: true, force: true });
-    } catch {
-      // May not exist
+  /** Check the draft files even if bundle.json is missing or damaged. */
+  async assertNoPendingOutputs(): Promise<void> {
+    const pending: string[] = [];
+    for (const name of OUTPUT_FILENAMES) {
+      let content: string;
+      try {
+        content = await this.readOutput(name);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw new WorkspaceError(`Cannot check pending outputs because ${name} could not be read.`);
+      }
+      if (!content.trim()) continue;
+      if (name === 'summary.md') {
+        const published = (await this.loadBundleState())?.outputs?.summary?.lastPublishedHash;
+        if (published === computeContentHash(content)) continue;
+      }
+      if (name.endsWith('.json')) {
+        try {
+          const drafts: unknown = JSON.parse(content);
+          if (Array.isArray(drafts) && drafts.length === 0) continue;
+        } catch {
+          // A partially written draft still needs protection.
+        }
+      }
+      pending.push(name);
     }
+    if (pending.length) {
+      throw new WorkspaceError(
+        `Pending outputs would be deleted: ${pending.join(', ')}. ` +
+          'Publish or save them first. To discard them, use `revpack clean --discard-outputs` or `revpack prepare --fresh --discard-outputs`.',
+      );
+    }
+  }
+
+  async removeBundle(options?: { discardOutputs?: boolean }): Promise<void> {
+    if (!options?.discardOutputs) await this.assertNoPendingOutputs();
+    await fs.rm(this.baseDir, { recursive: true, force: true });
   }
 
   async hasPendingReplies(): Promise<boolean> {

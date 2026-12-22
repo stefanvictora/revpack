@@ -25,7 +25,8 @@ revpack prepare 58 --profile myGithub       # prepare a specific GitHub PR
 revpack prepare --local                     # prepare a local branch review against the inferred base
 revpack prepare --local main                # prepare a local branch review against an explicit base
 revpack prepare --local main...HEAD         # prepare a local branch review from an explicit range
-revpack prepare --fresh                     # discard the existing bundle and start fresh
+revpack prepare --fresh                     # rebuild unless drafts are pending
+revpack prepare --fresh --discard-outputs   # rebuild and discard drafts
 revpack prepare --discard-outputs           # clear output files before preparing
 revpack prepare !42 --json                  # machine-readable output
 ```
@@ -66,7 +67,7 @@ revpack checkout workspace/repo#42 --profile myBitbucket
 
 Notes:
 
-- In an existing repo, `checkout` requires a clean working tree.
+- In an existing repo, `checkout` stops before switching branches if the current bundle has pending drafts. To refresh the same review, update the local branch and run `revpack prepare`.
 - For GitLab MRs whose source branch was deleted, `checkout` can fall back to `refs/merge-requests/<iid>/head` while GitLab still exposes it. GitLab 16.6 and newer removes that MR head ref 14 days after the MR is merged or closed.
 - `--prepare` is still accepted for compatibility, but prepare now runs by default.
 - By default, clones use HTTPS.
@@ -142,9 +143,12 @@ Deletes the local `.revpack/` directory.
 
 ```bash
 revpack clean
+revpack clean --discard-outputs
 ```
 
-This removes unpublished drafts and all local review state in `.revpack/local/`, including local comments and checkpoints. Run `prepare` again to rebuild the bundle from Git and any remote review data. Remote comments and checkpoints are unaffected.
+`clean` and `prepare --fresh` list pending drafts and stop before deleting them. Save or publish the listed files first. Use `--discard-outputs` to explicitly discard them. Empty queues and a summary that matches its published version do not block removal.
+
+Cleaning removes all local review state in `.revpack/local/`, including local comments and checkpoints. Run `prepare` again to rebuild the bundle from Git and any remote review data. Remote comments and checkpoints are unaffected.
 
 ## `setup`
 

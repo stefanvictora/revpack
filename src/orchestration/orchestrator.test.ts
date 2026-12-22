@@ -1340,6 +1340,36 @@ describe('ReviewOrchestrator', () => {
       expect(second.mode).toBe('refresh');
     });
 
+    it('protects drafts before checkout and fresh prepare unless discarding is explicit', async () => {
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      await orchestrator.prepare('!42', 'group/project');
+      const body = JSON.stringify([{ threadId: 'T-001', body: 'Pending reply', resolve: false }]);
+      const draft = await orchestrator.workspace.writeOutput('replies.json', body);
+
+      await expect(orchestrator.checkout('!42', 'group/project')).rejects.toThrow('replies.json');
+      expect(fetchBranchSpy).not.toHaveBeenCalled();
+      expect(switchBranchSpy).not.toHaveBeenCalled();
+      await expect(orchestrator.prepare('!42', 'group/project', { fresh: true })).rejects.toThrow('--discard-outputs');
+      expect(await fs.readFile(draft, 'utf8')).toBe(body);
+
+      await orchestrator.prepare('!42', 'group/project', { fresh: true, discardOutputs: true });
+      await expect(fs.stat(draft)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('allows a fresh prepare with empty queues and an unchanged published summary', async () => {
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      await orchestrator.prepare('!42', 'group/project');
+      const ws = orchestrator.workspace;
+      await ws.writeOutput('summary.md', 'Published');
+      await ws.updateOutputPublishState('summary', computeContentHash('Published'), 'bbb');
+      await ws.writeOutput('note.md', '  ');
+      await ws.writeOutput('replies.json', ' [ ] ');
+      await ws.writeOutput('new-findings.json', '[]');
+      await ws.assertNoPendingOutputs();
+      await ws.writeOutput('summary.md', 'Edited');
+      await expect(ws.assertNoPendingOutputs()).rejects.toThrow('summary.md');
+    });
+
     it('--fresh removes bundle and starts clean', async () => {
       const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
 
