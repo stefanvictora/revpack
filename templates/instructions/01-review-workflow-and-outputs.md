@@ -37,6 +37,7 @@ When a follow-up question or pending draft depends on intent, consult the MR/PR 
 
 - **Default to English** for new findings, summaries, and the review note. Use a different language only when the MR/PR title, description, and thread comments are predominantly in that language.
 - **Match the thread language** when replying. If a thread is in German, reply in German. If mixed, prefer the language of the most recent human comment.
+- In Bitbucket Cloud comments, leave a blank line before a list that follows text (`\n\n` in JSON). Use `-` for bullets and `1.` for numbered lists.
 - All output is UTF-8. Use proper Unicode (e.g. "Änderung", not "Aenderung").
 
 ## Output validation

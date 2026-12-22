@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `publish all` and `publish findings` stop if the prepared head changed. Checkpoints also verify the reviewed head before recording it. Failed batch findings, replies and resolutions now return a nonzero exit status.
+- Bitbucket Cloud comments now separate introductory text from top-level Markdown lists so the items render as a list.
 - Refreshing a bundle keeps thread numbers bound to their original discussions when threads disappear or change order. Prepare prevents pending replies from moving to a different review target.
 - Guided Publish rechecks selected discussions after confirmation and offers to refresh or cancel if they changed, even when the code is unchanged.
 - Bitbucket Cloud threads now include replies to replies in chronological order.

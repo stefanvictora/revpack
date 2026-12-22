@@ -323,14 +323,15 @@ describe('BitbucketCloudProvider target reads', () => {
   });
 
   it('updates pull request descriptions through the pullrequests API', async () => {
+    const description = 'Changes\n- One\n- Two';
     installFetch((url, init) => {
       expect(url).toBe('https://api.bitbucket.org/2.0/repositories/workspace/repo/pullrequests/42');
       expect(init?.method).toBe('PUT');
-      expect(requestBodyJson(init)).toEqual({ description: 'new body' });
-      return jsonResponse(pullRequest({ description: 'new body' }));
+      expect(requestBodyJson(init)).toEqual({ description });
+      return jsonResponse(pullRequest({ description }));
     });
 
-    await provider.updateDescription(ref, 'new body');
+    await provider.updateDescription(ref, description);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -348,6 +349,28 @@ describe('BitbucketCloudProvider target reads', () => {
 
     await provider.postReply(ref, '100', 'reply body');
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('separates lists from prose in replies, findings and review notes', async () => {
+    const body = 'Changes\n- One\n- Two\n\nNext steps\n1. Check\n2. Publish';
+    const content = { raw: 'Changes\n\n- One\n- Two\n\nNext steps\n\n1. Check\n2. Publish' };
+    const requests: unknown[] = [];
+    installFetch((_, init) => {
+      requests.push(requestBodyJson(init));
+      return jsonResponse(comment());
+    });
+
+    await provider.postReply(ref, '100', body);
+    await provider.createThread(ref, body, { oldPath: 'a.ts', newPath: 'a.ts', newLine: 3 });
+    await provider.createNote(ref, body);
+    await provider.updateNote(ref, '104', body);
+
+    expect(requests).toEqual([
+      { content, parent: { id: 100 } },
+      { content, inline: { path: 'a.ts', to: 3 } },
+      { content },
+      { content },
+    ]);
   });
 
   it('resolves top-level comment threads through the resolve endpoint', async () => {

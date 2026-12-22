@@ -38,6 +38,8 @@ JSON array of replies. Create this file only when at least one thread needs a us
 Required fields: `threadId`, `body`, `resolve`
 Optional: `generation`; `disposition` — one of `already_fixed`, `explain`, `suggest_fix`, `disagree`, `escalate`
 
+When a list follows text, use `\n\n` before the first item in `body` so Bitbucket Cloud renders the list correctly.
+
 Set `generation.model` to the exact runtime model name exposed to you. Do not infer it from the agent product, adapter, provider, or model family, and never guess. If your runtime does not expose the model name, omit `generation`; revpack will publish a generic AI attribution instead.
 
 <example>
@@ -56,7 +58,7 @@ These drafts come from successive runs. The first runtime reported `Claude Fable
   {
     "threadId": "T-002",
     "disposition": "already_fixed",
-    "body": "Both export handlers now call `recordAuditEvent` before sending the response, including the early return for an empty export.",
+    "body": "Both export paths now call `recordAuditEvent` before sending the response.\n\n- A populated export records the row count.\n- An empty export records zero before returning early.",
     "resolve": true
   }
 ]
