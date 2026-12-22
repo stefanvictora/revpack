@@ -104,6 +104,9 @@ export interface ReviewProvider {
    */
   readonly supportsDirectCommitFetch?: boolean;
 
+  /** PR diffs compare the source to its common ancestor with the destination. */
+  readonly diffFromMergeBase?: boolean;
+
   /**
    * Return the git refspec that can be fetched from the base repository to get the
    * PR/MR head, e.g. `refs/pull/42/head` for GitHub.

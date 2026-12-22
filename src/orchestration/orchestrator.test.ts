@@ -670,6 +670,47 @@ describe('ReviewOrchestrator', () => {
       expect(perFilePatch).toBe(localPatch());
     });
 
+    it('deepens both sides of a shallow fork PR until the common ancestor is available', async () => {
+      currentBranchSpy.mockResolvedValue('feature/bitbucket');
+      const provider = createBitbucketMockProvider({ diffFromMergeBase: true });
+      const target = await provider.getTargetSnapshot(provider.resolveTarget('21'));
+      vi.mocked(provider.getTargetSnapshot).mockResolvedValue({ ...target, headRepository: 'alice/repo' });
+      const shallow = vi.spyOn(GitHelper.prototype, 'isShallow').mockResolvedValue(true);
+      const mergeBase = vi
+        .spyOn(GitHelper.prototype, 'mergeBase')
+        .mockRejectedValueOnce(new Error('shallow'))
+        .mockRejectedValueOnce(new Error('still shallow'))
+        .mockResolvedValue('ancestor');
+      try {
+        const onProgress = vi.fn();
+        await new ReviewOrchestrator({ provider, workingDir: tmpDir }).prepare('21', 'workspace/repo', { onProgress });
+        expect(onProgress).toHaveBeenCalledWith(expect.stringContaining('merge base'));
+        expect(fetchBranchSpy).toHaveBeenCalledWith('feature/bitbucket', 'https://bitbucket.org/alice/repo.git', {
+          deepen: 64,
+          noTags: true,
+          progress: true,
+        });
+        expect(fetchBranchSpy).toHaveBeenCalledWith(
+          'main',
+          'https://bitbucket.org/workspace/repo.git',
+          expect.objectContaining({ unshallow: true }),
+        );
+        expect(diffForReviewSpy).toHaveBeenCalledWith('ancestor', 'bbb');
+      } finally {
+        shallow.mockRestore();
+        mergeBase.mockRestore();
+      }
+    });
+
+    it('refuses to show a tip-to-tip diff when the PR commits have no common ancestor', async () => {
+      currentBranchSpy.mockResolvedValue('feature/bitbucket');
+      const provider = createBitbucketMockProvider({ diffFromMergeBase: true });
+      const orchestrator = new ReviewOrchestrator({ provider, workingDir: tmpDir });
+      await expect(orchestrator.prepare('21', 'workspace/repo')).rejects.toThrow('common ancestor');
+      expect(diffForReviewSpy).not.toHaveBeenCalled();
+      expect(fetchBranchSpy).not.toHaveBeenCalled();
+    });
+
     it('accepts Bitbucket Cloud abbreviated head hashes when local HEAD expands them', async () => {
       const shortHeadSha = 'fb0aebbd3d5b';
       const fullHeadSha = 'fb0aebbd3d5b858c6024745659c9f4211d186589';
