@@ -668,12 +668,9 @@ function parseBitbucketCodeLink(
   const revisionPair = revspec.match(/(?:^|:)([0-9a-f]{7,64})\.\.([0-9a-f]{7,64})$/i);
   if (!revisionPair) return undefined;
 
-  const baseSha = revisionPair[1];
-  const headSha = revisionPair[2];
-  return {
-    baseSha,
-    headSha,
-  };
+  // Bitbucket's /diff/{spec} uses source..destination, the reverse of git diff.
+  const [, headSha, baseSha] = revisionPair;
+  return { baseSha, headSha };
 }
 
 interface BitbucketCommentCreatePayload {
