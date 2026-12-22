@@ -71,8 +71,8 @@ export interface ReviewProvider {
   /** Optional read-only task context for prepare. */
   listTasks?(ref: ReviewTargetRef): Promise<ReviewTask[]>;
 
-  /** List diff versions (for incremental review). */
-  getDiffVersions(ref: ReviewTargetRef): Promise<ReviewVersion[]>;
+  /** Providers with a synthetic version can reuse the in-flight target snapshot. */
+  getDiffVersions(ref: ReviewTargetRef, snapshot?: Promise<ReviewTarget>): Promise<ReviewVersion[]>;
 
   /** Post a reply to a thread. */
   postReply(ref: ReviewTargetRef, threadId: string, body: string): Promise<void>;

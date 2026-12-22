@@ -150,8 +150,8 @@ export class BitbucketCloudProvider implements ReviewProvider {
     }));
   }
 
-  async getDiffVersions(ref: ReviewTargetRef): Promise<ReviewVersion[]> {
-    const target = await this.getTargetSnapshot(ref);
+  async getDiffVersions(ref: ReviewTargetRef, snapshot?: Promise<ReviewTarget>): Promise<ReviewVersion[]> {
+    const target = await (snapshot ?? this.getTargetSnapshot(ref));
     return [
       {
         provider: 'bitbucket-cloud',
@@ -244,12 +244,24 @@ export class BitbucketCloudProvider implements ReviewProvider {
 
   private async requestPaginated<T>(path: string, params?: Record<string, string>): Promise<T[]> {
     const results: T[] = [];
+    const origin = new URL(this.apiBaseUrl).origin;
+    const visited = new Set<string>();
     let nextUrl: string | null = this.buildApiUrl(path, params);
 
     while (nextUrl) {
+      const url = URL.parse(nextUrl);
+      if (url?.origin !== origin || url.username || url.password) {
+        throw new ProviderError('Invalid Bitbucket Cloud pagination URL.', 'bitbucket-cloud');
+      }
+      url.hash = '';
+      if (visited.has(url.href)) {
+        throw new ProviderError('Repeated Bitbucket Cloud pagination URL.', 'bitbucket-cloud');
+      }
+      visited.add(url.href);
+
       let res: Response;
       try {
-        res = await fetch(nextUrl, {
+        res = await fetch(url.href, {
           headers: this.headers(),
           ...(this.fetchDispatcher ? { dispatcher: this.fetchDispatcher } : {}),
         } as RequestInit);
@@ -259,7 +271,7 @@ export class BitbucketCloudProvider implements ReviewProvider {
           ? ` (${this.redact(String((cause as NodeJS.ErrnoException).cause))})`
           : '';
         throw new ProviderError(
-          `Network error reaching ${new URL(nextUrl).hostname}${detail}: ${this.redact(cause.message)}`,
+          `Network error reaching ${url.hostname}${detail}: ${this.redact(cause.message)}`,
           'bitbucket-cloud',
         );
       }
@@ -358,7 +370,10 @@ export class BitbucketCloudProvider implements ReviewProvider {
 
   private buildInlinePosition(position: NewThreadPosition): BitbucketInlinePosition | undefined {
     if (position.oldLine == null && position.newLine == null) return undefined;
-    const isOldSide = position.oldLine != null && position.newLine == null;
+    // A span starting on a deletion can end on a context line with both line numbers.
+    const isOldSide =
+      position.oldLine != null &&
+      (position.newLine == null || (position.oldStartLine != null && position.newStartLine == null));
     return isOldSide
       ? {
           path: position.oldPath,

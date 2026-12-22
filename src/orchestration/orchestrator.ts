@@ -692,10 +692,11 @@ export class ReviewOrchestrator {
       return [target, threads, versions];
     }
 
+    const snapshot = this.provider.getTargetSnapshot(targetRef);
     return Promise.all([
-      this.provider.getTargetSnapshot(targetRef),
+      snapshot,
       this.provider.listAllThreads(targetRef),
-      this.provider.getDiffVersions(targetRef),
+      this.provider.getDiffVersions(targetRef, snapshot),
     ]);
   }
 
@@ -844,7 +845,7 @@ export class ReviewOrchestrator {
 
     for (const thread of threads) {
       const position = thread.position;
-      if (!position) {
+      if (!position || (position.oldLine == null && position.newLine == null)) {
         threadsWithContext.push(thread);
         continue;
       }

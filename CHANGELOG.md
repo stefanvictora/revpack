@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Guided Publish now starts in interactive JetBrains terminals on Windows.
 - The README now starts with a Guided Publish demo and separate quick starts for local branches and remote reviews. The command reference covers provider credentials, draft editing and cleanup.
 - Guided Publish gives the preview more space, leads finding rows with their Markdown title and sorts replies naturally by thread ID. Keyboard hints adapt to the highlighted item and keep each key with its action when wrapping.
-- Thread Markdown now reconstructs Thread Context from local Git, falls back to context already embedded in normal provider thread responses, and reports unavailable history per thread instead of making additional provider requests or substituting current code. Bitbucket Cloud threads use the source commit from the comment’s diff link as the Thread Revision.
+- Thread Markdown now reconstructs Thread Context from local Git, falls back to context already embedded in normal provider thread responses, and reports unavailable history per thread instead of making additional provider requests or substituting current code. Bitbucket Cloud threads use the source commit from the comment’s diff link as the Thread Revision. File comments show the discussion without a missing line context warning.
 - Formal revpack reviews now use an internal Risk Inventory to compare the stated goal with existing behavior, check for duplicated capabilities or conflicting project decisions, and trace higher-risk changes across callers, documentation, and tests. Agents try to disprove each remaining finding before finishing and raise consequential questions about intent in a Review Note.
 - Review instructions now call out misleading source comments. Findings and replies share provider-specific formatting examples for code suggestions and coding-agent handovers, also available when following up on threads or pending drafts.
 - Summary instructions now fold follow-up fixes to new capabilities into their `Added` entries and reserve `Changed` and `Fixed` for behavior that predates the MR/PR.
@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Refreshing a bundle keeps thread numbers bound to their original discussions when threads disappear or change order. Prepare prevents pending replies from moving to a different review target.
 - Guided Publish rechecks selected discussions after confirmation and offers to refresh or cancel if they changed, even when the code is unchanged.
 - Bitbucket Cloud threads now include replies to replies in chronological order.
+- Bitbucket Cloud uses one pull request snapshot for the review and its diff version. Pagination stops on invalid, off-site or repeated links.
 - Updated runtime dependencies to address published security advisories in Handlebars, Undici, and Zod. Removed the unused configuration dependency that pulled fast-uri into production installs.
 - Prepared review bundles now identify Bitbucket Cloud pull requests correctly in the agent context.
 - GitHub and Bitbucket Cloud PR diffs now compare the source to the common ancestor with the destination. Changes made only on the destination branch no longer appear as reversions in the PR.

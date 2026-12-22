@@ -640,6 +640,10 @@ describe('ReviewOrchestrator', () => {
 
       expect(diffForReviewSpy).toHaveBeenCalledWith('aaa', 'bbb');
       expect(result.bundle.target.provider).toBe('bitbucket-cloud');
+      expect(bitbucketProvider.getDiffVersions).toHaveBeenCalledWith(
+        expect.anything(),
+        vi.mocked(bitbucketProvider.getTargetSnapshot).mock.results[0].value,
+      );
       expect(result.bundle.versions[0]).toMatchObject({
         versionId: 'bbb',
         headCommitSha: 'bbb',
@@ -1186,6 +1190,17 @@ describe('ReviewOrchestrator', () => {
       const threadMd = await fs.readFile(path.join(tmpDir, '.revpack', 'threads', 'T-001.md'), 'utf-8');
       expect(threadMd).toContain('Diff for Thread Revision old-head does not contain this thread position.');
       expect(threadMd).not.toContain('could not be retrieved from local Git');
+    });
+
+    it('skips historical diffs for file comments even when the revision is known', async () => {
+      vi.mocked(mockProvider.listAllThreads).mockResolvedValue([
+        { ...mockThread, position: { filePath: 'src/app.ts', baseSha: 'old-base', headSha: 'old-head' } },
+      ]);
+      const orchestrator = new ReviewOrchestrator({ provider: mockProvider, workingDir: tmpDir });
+      await orchestrator.prepare('!42', 'group/project');
+
+      expect(diffForReviewSpy).toHaveBeenCalledTimes(1);
+      expect(diffForReviewSpy).toHaveBeenCalledWith('aaa', 'bbb');
     });
 
     it('uses embedded thread context without a historical Git request when the Thread Revision is incomplete', async () => {

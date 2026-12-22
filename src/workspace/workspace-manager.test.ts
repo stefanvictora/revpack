@@ -2942,7 +2942,7 @@ describe('WorkspaceManager', () => {
       expect(md).toContain('- **Position**: old line 7');
     });
 
-    it('omits line when both newLine and oldLine are absent', async () => {
+    it('shows the file and discussion without a missing context warning for file comments', async () => {
       const thread: ReviewThread = {
         ...makeThread(),
         position: { filePath: 'src/baz.ts' },
@@ -2952,6 +2952,8 @@ describe('WorkspaceManager', () => {
       const md = await fs.readFile(path.join(tmpDir, '.revpack', 'threads', 'T-001.md'), 'utf-8');
       expect(md).toContain('- **File**: `src/baz.ts`');
       expect(md).not.toContain('- **Position**');
+      expect(md).not.toContain('Thread Context');
+      expect(md).toContain('## Comments');
     });
   });
 

@@ -188,8 +188,9 @@ describe('BitbucketCloudProvider target reads', () => {
       );
     });
 
-    const target = await provider.getTargetSnapshot(ref);
-
+    const snapshot = provider.getTargetSnapshot(ref);
+    const [target, versions] = await Promise.all([snapshot, provider.getDiffVersions(ref, snapshot)]);
+    expect(versions[0].headCommitSha).toBe(target.diffRefs.headSha);
     expect(target.diffRefs).toEqual({
       baseSha: '0731551ad42031e97ee04a34c7fe40e3bd906833',
       headSha: 'fb0aebbd3d5b858c6024745659c9f4211d186589',
@@ -267,6 +268,31 @@ describe('BitbucketCloudProvider target reads', () => {
     expect(targets.map((target) => target.targetId)).toEqual(['1', '2']);
   });
 
+  it.each([
+    'https://other.example/next',
+    'http://api.bitbucket.org/next',
+    'https://user@api.bitbucket.org/next',
+    'https://:password@api.bitbucket.org/next',
+    'invalid URL',
+  ])('rejects invalid pagination links before making an authenticated request to %s', async (next) => {
+    installFetch(() => jsonResponse({ values: [], next }));
+    await expect(provider.listAllThreads(ref)).rejects.toMatchObject({
+      provider: 'bitbucket-cloud',
+      message: 'Invalid Bitbucket Cloud pagination URL.',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops pagination before requesting the same page twice', async () => {
+    let calls = 0;
+    installFetch((url) => jsonResponse({ values: [], next: ++calls === 1 ? url + '#again' : null }));
+    await expect(provider.listAllThreads(ref)).rejects.toMatchObject({
+      provider: 'bitbucket-cloud',
+      message: 'Repeated Bitbucket Cloud pagination URL.',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('uses pull request head metadata as the synthetic diff version', async () => {
     const urls: string[] = [];
     installFetch((url) => {
@@ -339,7 +365,7 @@ describe('BitbucketCloudProvider target reads', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('creates new-side inline comments with path and to line', async () => {
+  it.each([undefined, 8])('uses to for a single new line (oldLine %s)', async (oldLine) => {
     installFetch((url, init) => {
       expect(url).toBe('https://api.bitbucket.org/2.0/repositories/workspace/repo/pullrequests/42/comments');
       expect(init?.method).toBe('POST');
@@ -354,6 +380,7 @@ describe('BitbucketCloudProvider target reads', () => {
       provider.createThread(ref, 'new-side finding', {
         oldPath: 'src/old.ts',
         newPath: 'src/new.ts',
+        oldLine,
         newLine: 12,
       }),
     ).resolves.toBe('102');
@@ -402,7 +429,7 @@ describe('BitbucketCloudProvider target reads', () => {
     ).resolves.toBe('107');
   });
 
-  it('creates old-side code spans with start_from and from lines', async () => {
+  it.each([undefined, 12])('preserves old-side spans (end newLine %s)', async (newLine) => {
     installFetch((url, init) => {
       expect(url).toBe('https://api.bitbucket.org/2.0/repositories/workspace/repo/pullrequests/42/comments');
       expect(init?.method).toBe('POST');
@@ -419,6 +446,7 @@ describe('BitbucketCloudProvider target reads', () => {
         newPath: 'src/new.ts',
         oldStartLine: 5,
         oldLine: 8,
+        newLine,
       }),
     ).resolves.toBe('108');
   });
