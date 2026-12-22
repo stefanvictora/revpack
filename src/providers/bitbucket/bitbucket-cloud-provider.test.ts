@@ -1000,6 +1000,25 @@ describe('BitbucketCloudProvider review comments', () => {
 
     expect(threads.map((thread) => thread.comments[0].origin)).toEqual(['bot', 'human', 'bot', 'bot']);
   });
+
+  it('allows a trailing zero-width non-joiner but no visible text after a revpack footer', async () => {
+    const body =
+      'Generated reply\n\n###### 🤖 AI-generated via [revpack](https://github.com/stefanvictora/revpack) · Model: Haiku 5.5\n\n\u200C';
+    const user = { display_name: 'Stefan Victora', nickname: null, account_id: 'human-user' };
+    installFetch(() =>
+      jsonResponse({
+        values: [
+          comment({ id: 505, content: { raw: body }, user }),
+          comment({ id: 506, content: { raw: `${body}\nFollow-up` }, user }),
+        ],
+      }),
+    );
+
+    const threads = await provider.listAllThreads(ref);
+
+    expect(threads[0].comments[0]).toMatchObject({ body, origin: 'bot' });
+    expect(threads[1].comments[0].origin).toBe('human');
+  });
 });
 
 describe('BitbucketCloudProvider errors and clone URLs', () => {
