@@ -821,9 +821,13 @@ export class ReviewOrchestrator {
       if (ancestor || !(await this.git.isShallow())) break;
       progress?.('Fetching branch history to find the pull request merge base.');
       const options = { ...depth, noTags: true, progress: !!progress };
-      const source = target.headRepository ? this.provider.getCloneUrl(target.headRepository) : 'origin';
-      await this.git.fetchBranch(target.sourceBranch, source, options);
-      await this.git.fetchBranch(target.targetBranch, this.checkoutRemote(target), options);
+      const baseRemote = this.checkoutRemote(target);
+      // The PR ref lives in the base repository even if the fork branch is gone.
+      const prRef = this.provider.getSourceRefspec?.(target);
+      const sourceRemote =
+        !prRef && target.headRepository ? this.provider.getCloneUrl(target.headRepository) : baseRemote;
+      await this.git.fetchBranch(prRef ?? target.sourceBranch, sourceRemote, options);
+      await this.git.fetchBranch(target.targetBranch, baseRemote, options);
       ancestor = await this.git.mergeBase(baseSha, headSha).catch(() => null);
     }
     if (!ancestor) throw new Error('Could not find a common ancestor for the pull request commits.');
