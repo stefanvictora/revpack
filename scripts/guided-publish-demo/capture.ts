@@ -126,6 +126,7 @@ const result = await runGuidedPublish(model, {
 });
 assert.equal(result, null);
 assert.equal(frames.length, steps.length);
+assert.match(strip(frames[0]!.text), /\[ \] Mark 124abcd as reviewed/);
 assert.match(strip(frames.at(-4)!.text), /T-003 .*\+resolve/);
 assert.doesNotMatch(strip(frames.at(-3)!.text), /\+resolve/);
 assert.match(strip(frames.at(-3)!.text), /reply only/);

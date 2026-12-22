@@ -113,7 +113,7 @@ Malformed queue files stop both Guided Publish and `revpack publish all` before 
 
 New findings and replies include a `generation.model` value when the agent knows its exact runtime model. Publishing appends a model-specific AI attribution when that value is usable and otherwise uses a generic AI attribution; missing or invalid model metadata does not block publishing. Guided Publish displays the attribution and warns about the generic fallback. Review notes keep the generic AI footer without extra metadata. Inline reply text passed with `--body` is labeled `Published via revpack` rather than AI-generated.
 
-Bare `revpack publish` starts Guided Publish, a TTY-only preview-and-selection screen. Pending material starts selected, while empty categories remain visible but disabled. The controls are:
+Bare `revpack publish` starts Guided Publish, a TTY-only preview-and-selection screen. Drafts start selected. The checkpoint starts unchecked, including after a refresh. Empty categories remain visible but disabled.
 
 - Up and Down move between items. Use the mouse wheel over the list to change the selection focus or over the preview to scroll its contents.
 - Space toggles the highlighted item. Section headings are informational.
@@ -124,11 +124,13 @@ Bare `revpack publish` starts Guided Publish, a TTY-only preview-and-selection s
 - Enter continues to a confirmation showing what will publish and how many drafts will remain.
 - Escape cancels or returns from confirmation to selection; Ctrl+C cancels immediately.
 
+Under **Review state**, press **Space** on **Mark `<commit>` as reviewed** to record a checkpoint. The next incremental review starts from that commit. You can set a checkpoint even if the review produced no findings. When posting replies after pushing a fix, leave it unchecked to keep the fix in the next review.
+
 Unselected findings and replies stay in their original order in the output queues, including any edits you saved. Deselecting pending material turns off the checkpoint for this run. You can explicitly select it again after reviewing the warning that it will record a checkpoint while drafts remain.
 
-Guided Publish checks the review-target head before selection and after confirmation. If you selected replies, it also fetches the latest threads and compares only those discussions with the bundle before publishing anything. New or edited comments, resolution changes and missing threads trigger a refresh or cancel prompt even when the head is unchanged. Refresh preserves pending drafts and rebuilds the selection screen. Replies to missing threads stay deferred and the checkpoint starts deselected. If the check or refresh fails, nothing is published.
+Guided Publish checks the review-target head before selection and after confirmation. If you selected replies, it also fetches the latest threads and compares only those discussions with the bundle before publishing anything. New or edited comments, resolution changes and missing threads trigger a refresh or cancel prompt even when the head is unchanged. Refresh preserves pending drafts and rebuilds the selection screen. Replies to missing threads stay deferred. If the check or refresh fails, nothing is published.
 
-Bare `revpack publish` requires interactive stdin and stdout. It fails with explicit-command guidance when run without a terminal. For scripts and CI, use `revpack publish all` or a specific `revpack publish <command>`.
+Bare `revpack publish` requires interactive stdin and stdout. It fails with explicit-command guidance when run without a terminal. For scripts and CI, `revpack publish all` includes a pending checkpoint. Use `revpack publish replies` to send replies without advancing it.
 
 In IntelliJ IDEA 2026.2.0.1 on Windows, pressing **Enter** to close a Guided Publish prompt could end the PowerShell session. If this happens, use Windows Terminal. The [troubleshooting guide](troubleshooting/jetbrains-windows-guided-publish.md#minimal-reproduction) includes a way to test your terminal without publishing.
 
