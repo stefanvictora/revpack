@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `revpack checkout` now accepts Bitbucket Cloud pull request URLs ending in `/overview`.
 - Guided Publish lets you press `r` on a reply to choose whether to resolve the thread after posting it in this run. The list marks selected replies that will close a thread with `+resolve`. Already resolved threads accept replies with resolution disabled.
 - Bitbucket Cloud bundles include open and completed pull request tasks in `.revpack/tasks.md`, with related thread IDs when available.
 - Press `e` in Guided Publish to edit a finding or reply. The editor separates the draft from its code excerpt or quoted comment and keeps shortcuts at the bottom. Saved changes stay in the local draft, including when you defer the item or cancel publishing.

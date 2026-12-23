@@ -85,6 +85,14 @@ describe('BitbucketCloudProvider.resolveTarget', () => {
     expect(provider.resolveTarget('https://bitbucket.org/workspace/repo/pull-requests/42#comment-1')).toEqual(ref);
   });
 
+  it('resolves Bitbucket Cloud overview URLs to the same pull request', () => {
+    const url = 'https://bitbucket.org/workspace/repo/pull-requests/42/overview';
+    expect(provider.resolveTarget(url)).toEqual(ref);
+    expect(provider.resolveTarget(`${url}/?tab=diff#comment-1`)).toEqual(ref);
+    expect(() => provider.resolveTarget(`${url}/files`)).toThrow(ProviderError);
+    expect(() => provider.resolveTarget(`https://example.com/?next=${url}`)).toThrow(ProviderError);
+  });
+
   it('parses compact refs without changing persisted target ids', () => {
     expect(provider.resolveTarget('#42')).toEqual({ ...ref, repository: '' });
     expect(provider.resolveTarget('42')).toEqual({ ...ref, repository: '' });

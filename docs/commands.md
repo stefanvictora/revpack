@@ -61,7 +61,7 @@ revpack checkout !42 --setup
 revpack checkout !42 --repo group/project --profile myprofile
 revpack checkout https://gitlab.example.com/group/project/-/merge_requests/42
 revpack checkout https://github.com/user/project/pull/58
-revpack checkout https://bitbucket.org/workspace/repo/pull-requests/42
+revpack checkout https://bitbucket.org/workspace/repo/pull-requests/42/overview
 revpack checkout workspace/repo#42 --profile myBitbucket
 ```
 

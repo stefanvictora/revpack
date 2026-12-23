@@ -49,7 +49,7 @@ export class BitbucketCloudProvider implements ReviewProvider {
 
   resolveTarget(ref: string): ReviewTargetRef {
     const cloudUrlMatch = ref.match(
-      /^https?:\/\/bitbucket\.org\/([^/?#]+\/[^/?#]+)\/pull-requests\/(\d+)\/?(?:[?#].*)?$/,
+      /^https?:\/\/bitbucket\.org\/([^/?#]+\/[^/?#]+)\/pull-requests\/(\d+)(?:\/overview)?\/?(?:[?#].*)?$/,
     );
     if (cloudUrlMatch) {
       return {
